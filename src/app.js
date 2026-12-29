@@ -1,6 +1,9 @@
 const MAX_SIDE = 2400;
 const MIN_SIDE = 1400;
 const DETECT_SIDE = 3600;
+const REGION_SIDE = 1600;
+const REGION_MIN_SIDE = 1200;
+const CLICK_REGION = 0.24;
 const PREVIEW_SIDE = 900;
 const THUMB_SIDE = 160;
 const OUTPUT_THUMB_SIDE = 480;
@@ -8,26 +11,18 @@ const JPEG_QUALITY = 0.82;
 const A4_SHORT = 595.28;
 const A4_LONG = 841.89;
 const PAGE_MARGIN = 28;
-const LINE_THRESHOLD = 0.993;
-const LINE_STRENGTH = 0.55;
-const NOISE_AMPLITUDE = 7;
 const QUIET_ZONE_MODULES = 4;
-const TAU = Math.PI * 2;
-const CODE_FORMATS = ["QRCode", "MicroQRCode", "RMQRCode", "DataMatrix", "PDF417", "Aztec"];
+const WORKER_START_TIMEOUT = 5000;
+const PAGE_STRATEGIES = [{ scale: 1, options: {} }];
+const REGION_STRATEGIES = [1, 2].flatMap((scale) =>
+  [{}, { binarizer: "GlobalHistogram" }, { binarizer: "FixedThreshold" }, { tryDenoise: true }].map((options) => ({ scale, options })),
+);
 
 const STRENGTHS = {
   light: { alpha: 0.45, hint: "Discret, mais plus facile à atténuer." },
   medium: { alpha: 0.6, hint: "Bon équilibre entre lisibilité et protection." },
   strong: { alpha: 0.75, hint: "Protection maximale, document un peu moins lisible." },
 };
-
-const WATERMARK_FONTS = [
-  "Arial, Helvetica, sans-serif",
-  'Georgia, "Times New Roman", serif',
-  '"Courier New", Courier, monospace',
-  "Verdana, Geneva, sans-serif",
-  '"Trebuchet MS", "DejaVu Sans", sans-serif',
-];
 
 const ICONS = {
   up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>',
@@ -49,13 +44,15 @@ const state = {
   step: 0,
   documents: [],
   nextId: 1,
+  nextZoneId: 1,
   output: null,
   generating: false,
-  preview: { index: 0, key: null, base: null, token: 0, timer: 0 },
+  preview: { index: 0, key: null, base: null, token: 0, timer: 0, searching: false },
 };
 
 let pdfjsPromise = null;
-let zxingPromise = null;
+let tasksPromise = null;
+let codesPromise = null;
 
 function h(tag, attributes = {}, ...children) {
   const element = document.createElement(tag);
@@ -66,25 +63,6 @@ function h(tag, attributes = {}, ...children) {
   }
   element.append(...children.filter((child) => child != null && child !== false));
   return element;
-}
-
-function createRandom() {
-  const seed = crypto.getRandomValues(new Uint32Array(4));
-  let [a, b, c, d] = seed;
-  return () => {
-    let t = (a + b) | 0;
-    a = b ^ (b >>> 9);
-    b = (c + (c << 3)) | 0;
-    c = (c << 21) | (c >>> 11);
-    d = (d + 1) | 0;
-    t = (t + d) | 0;
-    c = (c + t) | 0;
-    return (t >>> 0) / 4294967296;
-  };
-}
-
-function pick(items, random) {
-  return items[Math.floor(random() * items.length)];
 }
 
 function clamp(value, min, max) {
@@ -104,12 +82,17 @@ function releaseCanvas(canvas) {
   canvas.height = 0;
 }
 
-function scaleCanvas(source, width, height) {
+function whiteCanvas(width, height) {
   const canvas = createCanvas(width, height);
   const context = canvas.getContext("2d", { willReadFrequently: true });
   context.fillStyle = "#ffffff";
   context.fillRect(0, 0, width, height);
   context.imageSmoothingQuality = "high";
+  return { canvas, context };
+}
+
+function scaleCanvas(source, width, height) {
+  const { canvas, context } = whiteCanvas(width, height);
   context.drawImage(source, 0, 0, width, height);
   return canvas;
 }
@@ -177,6 +160,16 @@ function decodeEmbedded(id, type) {
   return new Response(stream, { headers: { "content-type": type } }).blob();
 }
 
+function loadScript(url) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = url;
+    script.onload = resolve;
+    script.onerror = () => reject(new AppError("Le moteur de traitement n'a pas pu démarrer."));
+    document.head.append(script);
+  });
+}
+
 function loadPdfjs() {
   if (!pdfjsPromise) {
     pdfjsPromise = (async () => {
@@ -197,33 +190,97 @@ function loadPdfjs() {
   return pdfjsPromise;
 }
 
-function loadScript(url) {
+function startWorker(url) {
+  const worker = new Worker(url);
+  const pending = new Map();
+  let nextTaskId = 1;
+  const failAll = (error) => {
+    pending.forEach((task) => task.reject(error));
+    pending.clear();
+  };
+  worker.onmessage = ({ data }) => {
+    const task = pending.get(data.id);
+    if (!task) return;
+    pending.delete(data.id);
+    if (data.error) task.reject(new Error(data.error));
+    else task.resolve(data.result);
+  };
+  const run = (name, payload, transfer = []) =>
+    new Promise((resolve, reject) => {
+      const id = nextTaskId++;
+      pending.set(id, { resolve, reject });
+      worker.postMessage({ id, name, payload }, transfer);
+    });
   return new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = url;
-    script.onload = resolve;
-    script.onerror = () => reject(new AppError("Le lecteur de codes n'a pas pu démarrer."));
-    document.head.append(script);
+    const timer = setTimeout(() => {
+      worker.terminate();
+      reject(new Error("worker-timeout"));
+    }, WORKER_START_TIMEOUT);
+    worker.onerror = (event) => {
+      event.preventDefault();
+      clearTimeout(timer);
+      worker.terminate();
+      failAll(new Error("worker-failed"));
+      reject(new Error("worker-failed"));
+    };
+    run("ping", {}).then(() => {
+      clearTimeout(timer);
+      resolve({ inWorker: true, run });
+    }, reject);
   });
 }
 
-function loadZxing() {
-  if (!zxingPromise) {
-    zxingPromise = (async () => {
-      const [library, wasm] = await Promise.all([
+function loadTasks() {
+  if (!tasksPromise) {
+    tasksPromise = (async () => {
+      const [codeReader, tasks] = await Promise.all([
         decodeEmbedded("zxing-lib", "text/javascript"),
-        decodeEmbedded("zxing-wasm", "application/wasm"),
+        decodeEmbedded("tasks-lib", "text/javascript"),
       ]);
-      await loadScript(URL.createObjectURL(library));
-      const zxing = globalThis.ZXingWASM;
-      await zxing.prepareZXingModule({ overrides: { wasmBinary: await wasm.arrayBuffer() }, fireImmediately: true });
-      return zxing;
+      const url = URL.createObjectURL(new Blob([codeReader, "\n", tasks], { type: "text/javascript" }));
+      const canUseWorker = typeof Worker === "function" && typeof OffscreenCanvas === "function";
+      const worker = canUseWorker ? await startWorker(url).catch(() => null) : null;
+      if (worker) return worker;
+      await loadScript(url);
+      const handlers = globalThis.filigreenTasks;
+      return { inWorker: false, run: async (name, payload) => (await handlers[name](payload)).result };
     })();
-    zxingPromise.catch(() => {
-      zxingPromise = null;
+    tasksPromise.catch(() => {
+      tasksPromise = null;
     });
   }
-  return zxingPromise;
+  return tasksPromise;
+}
+
+async function transferable(runner, canvas) {
+  return runner.inWorker ? createImageBitmap(canvas) : canvas;
+}
+
+async function watermarkCanvas(canvas, text, alpha, output) {
+  const runner = await loadTasks();
+  const image = await transferable(runner, canvas);
+  return runner.run("watermark", { image, text, alpha, output, quality: JPEG_QUALITY }, runner.inWorker ? [image] : []);
+}
+
+function prepareCodeReader() {
+  if (!codesPromise) {
+    codesPromise = (async () => {
+      const runner = await loadTasks();
+      const binary = await (await decodeEmbedded("zxing-wasm", "application/wasm")).arrayBuffer();
+      await runner.run("initCodes", { wasm: binary }, runner.inWorker ? [binary] : []);
+      return runner;
+    })();
+    codesPromise.catch(() => {
+      codesPromise = null;
+    });
+  }
+  return codesPromise;
+}
+
+async function readCodes(canvas, strategies) {
+  const runner = await prepareCodeReader();
+  const image = await transferable(runner, canvas);
+  return runner.run("detect", { image, strategies }, runner.inWorker ? [image] : []);
 }
 
 function codeLabel(format, text) {
@@ -234,40 +291,30 @@ function codeLabel(format, text) {
   return format;
 }
 
-function codeZone(result, width, height) {
-  const { topLeft, topRight, bottomLeft, bottomRight } = result.position;
+function codeZone(code, width, height) {
+  const { topLeft, topRight, bottomLeft, bottomRight } = code.position;
   const corners = [topLeft, topRight, bottomRight, bottomLeft];
   const xs = corners.map((point) => point.x);
   const ys = corners.map((point) => point.y);
   const across = Math.hypot(topRight.x - topLeft.x, topRight.y - topLeft.y);
   const down = Math.hypot(bottomLeft.x - topLeft.x, bottomLeft.y - topLeft.y);
-  const columns = result.symbol?.width || 0;
-  const rows = result.symbol?.height || 0;
-  const moduleSize = columns && rows ? Math.max(across / columns, down / rows) : Math.max(across, down) * 0.05;
+  const moduleSize =
+    code.symbolWidth && code.symbolHeight ? Math.max(across / code.symbolWidth, down / code.symbolHeight) : Math.max(across, down) * 0.05;
   const margin = Math.max(moduleSize * QUIET_ZONE_MODULES, 6);
   return {
     left: clamp((Math.min(...xs) - margin) / width, 0, 1),
     top: clamp((Math.min(...ys) - margin) / height, 0, 1),
     right: clamp((Math.max(...xs) + margin) / width, 0, 1),
     bottom: clamp((Math.max(...ys) + margin) / height, 0, 1),
-    format: result.format,
-    text: result.text,
-    label: codeLabel(result.format, result.text),
+    format: code.format,
+    text: code.text,
+    label: codeLabel(code.format, code.text),
   };
 }
 
 async function detectCodes(canvas) {
-  const zxing = await loadZxing();
-  const image = canvas.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height);
-  const results = await zxing.readBarcodes(image, {
-    formats: CODE_FORMATS,
-    tryHarder: true,
-    tryRotate: true,
-    tryInvert: true,
-    tryDownscale: true,
-    maxNumberOfSymbols: 16,
-  });
-  return results.filter((result) => result.isValid).map((result) => codeZone(result, canvas.width, canvas.height));
+  const { codes, width, height } = await readCodes(canvas, PAGE_STRATEGIES);
+  return codes.map((code) => codeZone(code, width, height));
 }
 
 function pdfSource(data) {
@@ -283,14 +330,7 @@ function loadImage(file) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const image = new Image();
-    image.onload = () => {
-      if (image.naturalWidth > 0 && image.naturalHeight > 0) resolve(image);
-      else {
-        URL.revokeObjectURL(url);
-        reject(new AppError("Cette image n'a pas de dimensions lisibles."));
-      }
-    };
-    image.onerror = () => {
+    const fail = () => {
       URL.revokeObjectURL(url);
       const heic = /\.(heic|heif)$/i.test(file.name) || /hei[cf]/i.test(file.type);
       reject(
@@ -301,7 +341,15 @@ function loadImage(file) {
         ),
       );
     };
+    image.onerror = fail;
     image.src = url;
+    image.decode().then(() => {
+      if (image.naturalWidth > 0 && image.naturalHeight > 0) resolve(image);
+      else {
+        URL.revokeObjectURL(url);
+        reject(new AppError("Cette image n'a pas de dimensions lisibles."));
+      }
+    }, fail);
   });
 }
 
@@ -320,10 +368,7 @@ async function renderPdfPage(pdf, pageNumber, side) {
   try {
     const natural = page.getViewport({ scale: 1 });
     const viewport = page.getViewport({ scale: side / Math.max(natural.width, natural.height) });
-    const canvas = createCanvas(Math.round(viewport.width), Math.round(viewport.height));
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, canvas.width, canvas.height);
+    const { canvas, context } = whiteCanvas(Math.round(viewport.width), Math.round(viewport.height));
     await page.render({ canvasContext: context, viewport }).promise;
     return { canvas, pageSize: { width: natural.width, height: natural.height } };
   } finally {
@@ -336,90 +381,61 @@ function renderPage(doc, pageNumber, maxSide, minSide) {
   return renderImage(doc.file, maxSide, minSide);
 }
 
-function drawTextMask(width, height, text, unit, random) {
-  const canvas = createCanvas(width, height);
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  context.fillStyle = "#000000";
-  context.fillRect(0, 0, width, height);
-  context.translate(width / 2, height / 2);
-  context.rotate((-(25 + random() * 15) * Math.PI) / 180);
-  context.textBaseline = "middle";
-  const reach = Math.hypot(width, height) / 2 + unit * 2;
-  for (let y = -reach; y < reach; y += unit * (2 + random() * 0.8)) {
-    let x = -reach - random() * unit * 8;
-    while (x < reach) {
-      const size = unit * (0.8 + random() * 0.45);
-      const shade = Math.round(120 + random() * 110);
-      context.font = `700 ${size.toFixed(1)}px ${pick(WATERMARK_FONTS, random)}`;
-      context.fillStyle = `rgb(${shade}, ${shade}, ${shade})`;
-      context.save();
-      context.translate(x, y + (random() - 0.5) * unit * 0.66);
-      context.rotate(((random() - 0.5) * 4 * Math.PI) / 180);
-      context.fillText(text, 0, 0);
-      context.restore();
-      x += context.measureText(text).width + unit * (0.8 + random() * 1.2);
-    }
-  }
-  const pixels = context.getImageData(0, 0, width, height).data;
-  releaseCanvas(canvas);
-  const mask = new Uint8Array(width * height);
-  for (let i = 0, p = 0; i < mask.length; i++, p += 4) mask[i] = pixels[p];
-  return mask;
-}
-
-function wave(length, amplitude, period, random) {
-  const phase = random() * TAU;
-  const values = new Float32Array(length);
-  for (let i = 0; i < length; i++) values[i] = amplitude * Math.sin(i / period + phase);
-  return values;
-}
-
-function tintChannel(width, height, unit, random) {
-  const columns = wave(width, 45, unit * (3 + random() * 6), random);
-  const rows = wave(height, 25, unit * (4 + random() * 6), random);
-  for (let x = 0; x < width; x++) columns[x] += 90;
-  return { columns, rows };
-}
-
-function blendWatermark(data, textMask, width, height, unit, alpha, random) {
-  const angle = -(0.3 + random() * 0.3);
-  const period = unit * (0.35 + random() * 0.25);
-  const rowPhase = wave(height, 3, unit * (1.4 + random() * 0.6), random);
-  const columnPhase = wave(width, 2, unit * (2 + random() * 0.6), random);
-  for (let y = 0; y < height; y++) rowPhase[y] += (y * Math.sin(angle)) / period;
-  for (let x = 0; x < width; x++) columnPhase[x] += (x * Math.cos(angle)) / period;
-  const [red, green, blue] = [0, 1, 2].map(() => tintChannel(width, height, unit, random));
-  for (let y = 0; y < height; y++) {
-    const phaseY = rowPhase[y];
-    const redRow = red.rows[y];
-    const greenRow = green.rows[y];
-    const blueRow = blue.rows[y];
-    for (let x = 0, i = y * width, p = i * 4; x < width; x++, i++, p += 4) {
-      const guilloche = Math.sin(phaseY + columnPhase[x]);
-      const line = guilloche > LINE_THRESHOLD || guilloche < -LINE_THRESHOLD ? LINE_STRENGTH : 0;
-      const letters = textMask[i] / 255;
-      const coverage = (letters > line ? letters : line) * alpha * (0.75 + random() * 0.25);
-      if (coverage > 0) {
-        const keep = 1 - coverage;
-        data[p] = data[p] * keep + (red.columns[x] + redRow) * coverage;
-        data[p + 1] = data[p + 1] * keep + (green.columns[x] + greenRow) * coverage;
-        data[p + 2] = data[p + 2] * keep + (blue.columns[x] + blueRow) * coverage;
-      }
-      data[p] += (random() + random() - 1) * NOISE_AMPLITUDE;
-      data[p + 1] += (random() + random() - 1) * NOISE_AMPLITUDE;
-      data[p + 2] += (random() + random() - 1) * NOISE_AMPLITUDE;
-    }
+async function renderPdfRegion(pdf, pageNumber, region) {
+  const page = await pdf.getPage(pageNumber);
+  try {
+    const natural = page.getViewport({ scale: 1 });
+    const regionWidth = (region.right - region.left) * natural.width;
+    const regionHeight = (region.bottom - region.top) * natural.height;
+    const viewport = page.getViewport({ scale: REGION_SIDE / Math.max(regionWidth, regionHeight) });
+    const { canvas, context } = whiteCanvas(
+      Math.max(1, Math.round((region.right - region.left) * viewport.width)),
+      Math.max(1, Math.round((region.bottom - region.top) * viewport.height)),
+    );
+    const transform = [1, 0, 0, 1, -region.left * viewport.width, -region.top * viewport.height];
+    await page.render({ canvasContext: context, viewport, transform }).promise;
+    return canvas;
+  } finally {
+    page.cleanup();
   }
 }
 
-function applyWatermark(canvas, text, alpha, random) {
-  const { width, height } = canvas;
-  const unit = Math.max(width, height) / 30;
-  const textMask = drawTextMask(width, height, text, unit, random);
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  const image = context.getImageData(0, 0, width, height);
-  blendWatermark(image.data, textMask, width, height, unit, alpha, random);
-  context.putImageData(image, 0, 0);
+async function renderImageRegion(file, region) {
+  const image = await loadImage(file);
+  try {
+    const sourceX = region.left * image.naturalWidth;
+    const sourceY = region.top * image.naturalHeight;
+    const sourceWidth = Math.max(1, (region.right - region.left) * image.naturalWidth);
+    const sourceHeight = Math.max(1, (region.bottom - region.top) * image.naturalHeight);
+    const { width, height } = fitSize(sourceWidth, sourceHeight, REGION_SIDE, REGION_MIN_SIDE);
+    const { canvas, context } = whiteCanvas(width, height);
+    context.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, width, height);
+    return canvas;
+  } finally {
+    URL.revokeObjectURL(image.src);
+  }
+}
+
+function regionToPage(zone, region) {
+  const width = region.right - region.left;
+  const height = region.bottom - region.top;
+  return {
+    ...zone,
+    left: region.left + zone.left * width,
+    right: region.left + zone.right * width,
+    top: region.top + zone.top * height,
+    bottom: region.top + zone.bottom * height,
+  };
+}
+
+async function detectInRegion(source, region) {
+  const canvas = source.pdf ? await renderPdfRegion(source.pdf, source.pageNumber, region) : await renderImageRegion(source.file, region);
+  try {
+    const { codes, width, height } = await readCodes(canvas, REGION_STRATEGIES);
+    return codes.map((code) => regionToPage(codeZone(code, width, height), region));
+  } finally {
+    releaseCanvas(canvas);
+  }
 }
 
 function zonePixels(zone, width, height) {
@@ -428,6 +444,25 @@ function zonePixels(zone, width, height) {
   const right = Math.max(left + 1, Math.ceil(zone.right * width));
   const bottom = Math.max(top + 1, Math.ceil(zone.bottom * height));
   return { left, top, width: right - left, height: bottom - top };
+}
+
+function overlapRatio(a, b) {
+  const width = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+  const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  if (width <= 0 || height <= 0) return 0;
+  const smaller = Math.min((a.right - a.left) * (a.bottom - a.top), (b.right - b.left) * (b.bottom - b.top));
+  return (width * height) / smaller;
+}
+
+function expandRegion(rect, factor) {
+  const padX = (rect.right - rect.left) * factor;
+  const padY = (rect.bottom - rect.top) * factor;
+  return {
+    left: clamp(rect.left - padX, 0, 1),
+    top: clamp(rect.top - padY, 0, 1),
+    right: clamp(rect.right + padX, 0, 1),
+    bottom: clamp(rect.bottom + padY, 0, 1),
+  };
 }
 
 async function extractPatch(source, zone) {
@@ -460,13 +495,15 @@ function drawPatch(context, patch, width, height) {
   context.drawImage(patch.canvas, rect.left * width, rect.top * height, (rect.right - rect.left) * width, (rect.bottom - rect.top) * height);
 }
 
-async function composeThumbnail(canvas, patches) {
-  const size = fitSize(canvas.width, canvas.height, OUTPUT_THUMB_SIDE, 0);
-  const thumbnail = scaleCanvas(canvas, size.width, size.height);
-  const context = thumbnail.getContext("2d");
+async function composeThumbnail(jpeg, patches) {
+  const bitmap = await createImageBitmap(jpeg);
+  const size = fitSize(bitmap.width, bitmap.height, OUTPUT_THUMB_SIDE, 0);
+  const { canvas, context } = whiteCanvas(size.width, size.height);
+  context.drawImage(bitmap, 0, 0, size.width, size.height);
+  bitmap.close();
   patches.forEach((patch) => drawPatch(context, patch, size.width, size.height));
-  const blob = await canvasToBlob(thumbnail, "image/jpeg", 0.85);
-  releaseCanvas(thumbnail);
+  const blob = canvasToBlob(canvas, "image/jpeg", 0.85);
+  releaseCanvas(canvas);
   return URL.createObjectURL(blob);
 }
 
@@ -481,6 +518,16 @@ function layoutPage(page) {
   const drawWidth = page.width * scale;
   const drawHeight = page.height * scale;
   return { pageWidth, pageHeight, drawWidth, drawHeight, x: (pageWidth - drawWidth) / 2, y: (pageHeight - drawHeight) / 2 };
+}
+
+function rectOnOutputPage(layout, rect) {
+  const toTop = (value) => (layout.pageHeight - layout.y - (1 - value) * layout.drawHeight) / layout.pageHeight;
+  return {
+    left: (layout.x + rect.left * layout.drawWidth) / layout.pageWidth,
+    right: (layout.x + rect.right * layout.drawWidth) / layout.pageWidth,
+    top: toTop(rect.top),
+    bottom: toTop(rect.bottom),
+  };
 }
 
 function pdfNumber(value) {
@@ -597,16 +644,20 @@ function disposePreview() {
   state.preview.key = null;
 }
 
+function newZone(zone) {
+  return { ...zone, enabled: true, key: `zone-${state.nextZoneId++}` };
+}
+
 async function findCodes(doc) {
   doc.codes = [];
   try {
     for (let pageNumber = 1; pageNumber <= doc.pageCount; pageNumber++) {
       doc.progress = doc.pageCount > 1 ? `Recherche de QR codes et 2D-Doc, page ${pageNumber} sur ${doc.pageCount}…` : "Recherche de QR codes et 2D-Doc…";
-      renderDocuments();
+      renderDocumentList();
       const { canvas } = await renderPage(doc, pageNumber, DETECT_SIDE, 0);
       const zones = await detectCodes(canvas);
       releaseCanvas(canvas);
-      doc.codes.push(zones.map((zone, index) => ({ ...zone, enabled: true, key: `${doc.id}-${pageNumber}-${index}` })));
+      doc.codes.push(zones.map(newZone));
     }
     doc.codesChecked = true;
   } catch (error) {
@@ -626,7 +677,7 @@ async function inspectDocument(doc) {
       doc.pageCount = 1;
     }
     const { canvas } = await renderPage(doc, 1, THUMB_SIDE, 0);
-    doc.thumbnail = URL.createObjectURL(await canvasToBlob(canvas, "image/jpeg", 0.8));
+    doc.thumbnail = URL.createObjectURL(canvasToBlob(canvas, "image/jpeg", 0.8));
     releaseCanvas(canvas);
     await findCodes(doc);
     doc.status = "ready";
@@ -720,7 +771,7 @@ function pageJobs() {
   );
 }
 
-function renderDocuments() {
+function renderDocumentList() {
   $("#documents").replaceChildren(...state.documents.map(documentItem));
   const ready = readyDocuments();
   const loading = state.documents.some((doc) => doc.status === "loading");
@@ -735,6 +786,10 @@ function renderDocuments() {
     .filter(Boolean)
     .join(" · ");
   $("#documents-next").disabled = loading || ready.length === 0;
+}
+
+function renderDocuments() {
+  renderDocumentList();
   disposePreview();
   state.preview.index = 0;
   invalidateOutput();
@@ -830,6 +885,13 @@ function outlineZone(context, zone, width, height) {
   context.restore();
 }
 
+function setPreviewStatus(message, tone) {
+  const status = $("#preview-status");
+  status.hidden = !message;
+  status.textContent = message ?? "";
+  status.className = `preview-status ${tone ?? ""}`.trim();
+}
+
 async function refreshPreview() {
   const jobs = pageJobs();
   if (!jobs.length || state.step !== 2) return;
@@ -853,12 +915,17 @@ async function refreshPreview() {
     }
     const settings = readSettings();
     const base = state.preview.base;
+    const watermarked = await watermarkCanvas(base, composeWatermarkText(settings), STRENGTHS[settings.strength].alpha, "bitmap");
+    if (token !== state.preview.token || base !== state.preview.base) {
+      if (typeof watermarked.close === "function") watermarked.close();
+      return;
+    }
     const target = $("#preview-canvas");
     target.width = base.width;
     target.height = base.height;
-    const context = target.getContext("2d", { willReadFrequently: true });
-    context.drawImage(base, 0, 0);
-    applyWatermark(target, composeWatermarkText(settings), STRENGTHS[settings.strength].alpha, createRandom());
+    const context = target.getContext("2d");
+    context.drawImage(watermarked, 0, 0);
+    if (typeof watermarked.close === "function") watermarked.close();
     for (const zone of job.zones) {
       if (zone.enabled) {
         const area = zonePixels(zone, base.width, base.height);
@@ -868,6 +935,74 @@ async function refreshPreview() {
     }
   } catch (error) {
     console.error(error);
+  }
+}
+
+function clickRegion(x, y, width, height) {
+  const half = (CLICK_REGION / 2) * Math.max(width, height);
+  return {
+    left: clamp(x - half / width, 0, 1),
+    right: clamp(x + half / width, 0, 1),
+    top: clamp(y - half / height, 0, 1),
+    bottom: clamp(y + half / height, 0, 1),
+  };
+}
+
+function mergeFoundZones(job, found) {
+  const zones = (job.doc.codes[job.pageNumber - 1] ??= []);
+  const outcome = { added: [], reactivated: [], known: [] };
+  for (const zone of found) {
+    const existing = zones.find((candidate) => (candidate.text === zone.text && candidate.format === zone.format) || overlapRatio(candidate, zone) > 0.5);
+    if (!existing) {
+      const created = newZone(zone);
+      zones.push(created);
+      outcome.added.push(created.label);
+    } else if (!existing.enabled) {
+      existing.enabled = true;
+      outcome.reactivated.push(existing.label);
+    } else {
+      outcome.known.push(existing.label);
+    }
+  }
+  return outcome;
+}
+
+function describeOutcome(outcome) {
+  const list = (labels) => [...new Set(labels)].join(", ");
+  if (outcome.added.length) return { tone: "ok", message: `${list(outcome.added)} trouvé et préservé.` };
+  if (outcome.reactivated.length) return { tone: "ok", message: `${list(outcome.reactivated)} de nouveau préservé.` };
+  return { tone: "", message: "Ce code est déjà préservé." };
+}
+
+async function searchCodeAt(event) {
+  const jobs = pageJobs();
+  const job = jobs[state.preview.index];
+  const base = state.preview.base;
+  if (!job || !base || state.preview.searching || state.generating) return;
+  const bounds = event.currentTarget.getBoundingClientRect();
+  const x = clamp((event.clientX - bounds.left) / bounds.width, 0, 1);
+  const y = clamp((event.clientY - bounds.top) / bounds.height, 0, 1);
+  state.preview.searching = true;
+  $("#preview-canvas").classList.add("searching");
+  setPreviewStatus("Recherche d'un code à cet endroit, en haute résolution…", "busy");
+  try {
+    const found = await detectInRegion({ pdf: job.doc.pdf, file: job.doc.file, pageNumber: job.pageNumber }, clickRegion(x, y, base.width, base.height));
+    if (!found.length) {
+      setPreviewStatus("Aucun code lisible trouvé à cet endroit. Cliquez au centre du code, ou utilisez un scan plus net.", "warning");
+      return;
+    }
+    const { tone, message } = describeOutcome(mergeFoundZones(job, found));
+    setPreviewStatus(message, tone);
+    invalidateOutput();
+    renderCodes();
+    renderDocumentList();
+    refreshPreview();
+  } catch (error) {
+    console.error(error);
+    setPreviewStatus("La recherche n'a pas pu aboutir dans ce navigateur.", "warning");
+  } finally {
+    state.preview.searching = false;
+    $("#preview-canvas").classList.remove("searching");
   }
 }
 
@@ -951,17 +1086,12 @@ async function verifyCodes(pdfBlob, expected) {
   const pdfjs = await loadPdfjs();
   const pdf = await pdfjs.getDocument(pdfSource(new Uint8Array(await pdfBlob.arrayBuffer()))).promise;
   try {
-    const found = new Map();
-    for (const page of new Set(expected.map((item) => item.page))) {
-      const { canvas } = await renderPdfPage(pdf, page, DETECT_SIDE);
-      found.set(page, await detectCodes(canvas));
-      releaseCanvas(canvas);
+    const checks = [];
+    for (const { page, zone, region } of expected) {
+      const found = await detectInRegion({ pdf, pageNumber: page }, region);
+      checks.push({ page, label: zone.label, readable: found.some((code) => code.format === zone.format && code.text === zone.text) });
     }
-    return expected.map(({ page, zone }) => ({
-      page,
-      label: zone.label,
-      readable: found.get(page).some((code) => code.format === zone.format && code.text === zone.text),
-    }));
+    return checks;
   } finally {
     pdf.destroy();
   }
@@ -983,17 +1113,19 @@ async function generate() {
       setProgress(index, jobs.length + 1, `Page ${index + 1} sur ${jobs.length} · ${job.doc.file.name}`);
       await pause();
       const { canvas, pageSize, patches } = await renderForOutput(job);
-      applyWatermark(canvas, text, alpha, createRandom());
-      const blob = await canvasToBlob(canvas, "image/jpeg", JPEG_QUALITY);
-      const preview = await composeThumbnail(canvas, patches);
-      pages.push({ bytes: new Uint8Array(await blob.arrayBuffer()), width: canvas.width, height: canvas.height, pageSize, patches, preview });
-      patches.forEach((patch) => releaseCanvas(patch.canvas));
+      const jpeg = await watermarkCanvas(canvas, text, alpha, "jpeg");
       releaseCanvas(canvas);
+      const preview = await composeThumbnail(jpeg.blob, patches);
+      pages.push({ bytes: new Uint8Array(await jpeg.blob.arrayBuffer()), width: jpeg.width, height: jpeg.height, pageSize, patches, preview });
+      patches.forEach((patch) => releaseCanvas(patch.canvas));
     }
     setProgress(jobs.length, jobs.length + 1, "Assemblage du PDF…");
     await pause();
     const pdf = buildPdf(pages);
-    const expected = pages.flatMap((page, index) => page.patches.map((patch) => ({ page: index + 1, zone: patch.zone })));
+    const expected = pages.flatMap((page, index) => {
+      const layout = layoutPage(page);
+      return page.patches.map((patch) => ({ page: index + 1, zone: patch.zone, region: expandRegion(rectOnOutputPage(layout, patch.rect), 0.5) }));
+    });
     let checks = [];
     if (expected.length) {
       setProgress(jobs.length, jobs.length + 1, "Vérification de la lisibilité des codes…");
@@ -1046,6 +1178,7 @@ function goTo(step) {
   if (step === 2) {
     renderSettings();
     renderCodes();
+    setPreviewStatus(null);
     refreshPreview();
   }
   if (step === 3) generate();
@@ -1071,6 +1204,7 @@ function reset() {
 
 function showPreviewPage(index) {
   state.preview.index = index;
+  setPreviewStatus(null);
   refreshPreview();
 }
 
@@ -1151,6 +1285,7 @@ function setup() {
     next();
   });
   $("#watermark-form").addEventListener("input", onWatermarkInput);
+  $("#preview-canvas").addEventListener("click", searchCodeAt);
   $("#filename").addEventListener("input", () => {
     $("#download").download = normalizedFilename();
   });

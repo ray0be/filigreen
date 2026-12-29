@@ -105,6 +105,7 @@
                 <p class="hint">Les QR codes et 2D-Doc cochés restent nets et lisibles par les lecteurs. Le filigrane couvre tout le reste de la page.</p>
                 <ul class="codes-list" id="codes-list"></ul>
                 <p class="hint" id="codes-empty">Aucun QR code ni 2D-Doc détecté dans vos documents.</p>
+                <p class="hint">Un code n'a pas été détecté ? Cliquez dessus dans l'aperçu : la recherche est relancée à cet endroit, en plus haute résolution.</p>
               </div>
               <div class="text-preview">
                 <span>Texte du filigrane</span>
@@ -118,7 +119,8 @@
                 <span id="preview-page">Page 1 sur 1</span>
                 <button class="icon-button" type="button" data-action="preview-next" id="preview-next" aria-label="Page suivante" title="Page suivante"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg></button>
               </div>
-              <figcaption>Le motif change à chaque page et à chaque création. Les codes préservés sont encadrés en vert, uniquement dans cet aperçu.</figcaption>
+              <p class="preview-status" id="preview-status" role="status" aria-live="polite" hidden></p>
+              <figcaption>Le motif change à chaque page et à chaque création. Les codes préservés sont encadrés en vert, uniquement dans cet aperçu. Cliquez sur un code non détecté pour relancer la recherche à cet endroit.</figcaption>
             </figure>
           </div>
           <div class="actions">
@@ -181,6 +183,7 @@
     <script type="application/x-gzip-base64" id="pdfjs-worker">__PDFJS_WORKER__</script>
     <script type="application/x-gzip-base64" id="zxing-lib">__ZXING_LIB__</script>
     <script type="application/x-gzip-base64" id="zxing-wasm">__ZXING_WASM__</script>
+    <script type="application/x-gzip-base64" id="tasks-lib">__TASKS_LIB__</script>
     <script type="module">__APP__</script>
   </body>
 </html>

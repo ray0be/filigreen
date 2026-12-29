@@ -20,9 +20,13 @@ MODULE_SCRIPT = re.compile(r'<script type="module">(.*?)</script>', re.DOTALL)
 ZXING_WASM_HASH = re.compile(r"ZXING_WASM_SHA256=`([0-9a-f]{64})`")
 
 
-def embedded_module(path: Path) -> str:
-    compressed = gzip.compress(path.read_bytes(), compresslevel=9, mtime=0)
+def embedded_bytes(data: bytes) -> str:
+    compressed = gzip.compress(data, compresslevel=9, mtime=0)
     return base64.b64encode(compressed).decode("ascii")
+
+
+def embedded_module(path: Path) -> str:
+    return embedded_bytes(path.read_bytes())
 
 
 def check_zxing_wasm() -> None:
@@ -71,6 +75,7 @@ def main() -> None:
     template = compact_html((SOURCE / "index.html").read_text(encoding="utf-8"))
     styles = minify(SOURCE / "styles.css", "css", "--target=chrome100,firefox100,safari15")
     app = minify(SOURCE / "app.js", "js", "--format=esm", "--target=es2022")
+    tasks = minify(SOURCE / "worker.js", "js", "--target=es2022")
     for name, text in (("styles.css", styles), ("app.js", app)):
         if "</script" in text.lower() or "</style" in text.lower():
             raise SystemExit(f"{name} contains a closing tag that would break the page")
@@ -83,6 +88,7 @@ def main() -> None:
         .replace("__PDFJS_WORKER__", embedded_module(PDFJS / "pdf.worker.min.mjs"))
         .replace("__ZXING_LIB__", embedded_module(ZXING_LIB))
         .replace("__ZXING_WASM__", embedded_module(ZXING_WASM))
+        .replace("__TASKS_LIB__", embedded_bytes(tasks.encode("utf-8")))
     )
     scripts = MODULE_SCRIPT.findall(page)
     if len(scripts) != 1:

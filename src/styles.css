@@ -865,6 +865,38 @@ input[type="date"]:focus {
   box-shadow: var(--shadow);
 }
 
+.preview canvas {
+  cursor: crosshair;
+}
+
+.preview canvas.searching {
+  cursor: progress;
+  opacity: 0.75;
+}
+
+.preview-status {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  font-size: 13px;
+}
+
+.preview-status.busy {
+  background: var(--accent-soft);
+}
+
+.preview-status.ok {
+  background: var(--success-soft);
+  color: var(--success);
+  font-weight: 600;
+}
+
+.preview-status.warning {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
 .preview figcaption {
   margin-top: 8px;
   color: var(--text-muted);
