@@ -18,10 +18,10 @@ const REGION_STRATEGIES = [1, 2].flatMap((scale) =>
   [{}, { binarizer: "GlobalHistogram" }, { binarizer: "FixedThreshold" }, { tryDenoise: true }].map((options) => ({ scale, options })),
 );
 
-const STRENGTHS = {
-  light: { alpha: 0.45, hint: "watermark.hintLight" },
-  medium: { alpha: 0.6, hint: "watermark.hintMedium" },
-  strong: { alpha: 0.75, hint: "watermark.hintStrong" },
+const STRENGTH_HINTS = {
+  light: "watermark.hintLight",
+  medium: "watermark.hintMedium",
+  strong: "watermark.hintStrong",
 };
 
 const ICONS = {
@@ -279,10 +279,10 @@ async function transferable(runner, canvas) {
   return runner.inWorker ? createImageBitmap(canvas) : canvas;
 }
 
-async function watermarkCanvas(canvas, lines, alpha, output) {
+async function watermarkCanvas(canvas, lines, strength, output) {
   const runner = await loadTasks();
   const image = await transferable(runner, canvas);
-  return runner.run("watermark", { image, lines, alpha, output, quality: JPEG_QUALITY }, runner.inWorker ? [image] : []);
+  return runner.run("watermark", { image, lines, strength, output, quality: JPEG_QUALITY }, runner.inWorker ? [image] : []);
 }
 
 function prepareCodeReader() {
@@ -871,7 +871,7 @@ function renderSettings() {
   $("#watermark-text").textContent = lines.main;
   $("#watermark-notice").hidden = !lines.notice;
   $("#watermark-notice").textContent = lines.notice ? t("watermark.noticeEvery", { notice: lines.notice }) : "";
-  $("#strength-hint").textContent = t(STRENGTHS[settings.strength].hint);
+  $("#strength-hint").textContent = t(STRENGTH_HINTS[settings.strength]);
   $("#watermark-next").disabled = !settings.recipient;
 }
 
@@ -953,7 +953,7 @@ async function refreshPreview() {
     }
     const settings = readSettings();
     const base = state.preview.base;
-    const watermarked = await watermarkCanvas(base, composeWatermarkLines(settings), STRENGTHS[settings.strength].alpha, "bitmap");
+    const watermarked = await watermarkCanvas(base, composeWatermarkLines(settings), settings.strength, "bitmap");
     if (token !== state.preview.token || base !== state.preview.base) {
       if (typeof watermarked.close === "function") watermarked.close();
       return;
@@ -1186,7 +1186,6 @@ async function generate() {
   setProgress(0, 1, "creation.preparing");
   const settings = readSettings();
   const lines = composeWatermarkLines(settings);
-  const alpha = STRENGTHS[settings.strength].alpha;
   const jobs = pageJobs();
   const pages = [];
   try {
@@ -1194,7 +1193,7 @@ async function generate() {
       setProgress(index, jobs.length + 1, "creation.page", { page: index + 1, total: jobs.length, name: job.doc.file.name });
       await pause();
       const { canvas, pageSize, patches } = await renderForOutput(job);
-      const jpeg = await watermarkCanvas(canvas, lines, alpha, "jpeg");
+      const jpeg = await watermarkCanvas(canvas, lines, settings.strength, "jpeg");
       releaseCanvas(canvas);
       const preview = await composeThumbnail(jpeg.blob, patches);
       pages.push({ bytes: new Uint8Array(await jpeg.blob.arrayBuffer()), width: jpeg.width, height: jpeg.height, pageSize, patches, preview });

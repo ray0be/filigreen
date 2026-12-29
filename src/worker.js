@@ -3,10 +3,20 @@
    script on the main thread when the browser cannot run it in a worker. */
 (() => {
   const TAU = Math.PI * 2;
-  const LINE_THRESHOLD = 0.993;
   const LINE_STRENGTH = 0.55;
   const NOISE_AMPLITUDE = 7;
   const NOTICE_EVERY = 3;
+  const PROFILES = {
+    light: { alpha: 0.42, lineThreshold: 0.996, guilloche: 1.4, rows: { spacing: [2.6, 0.8], size: 1, gap: [1.4, 1.4] }, cross: null },
+    medium: { alpha: 0.6, lineThreshold: 0.993, guilloche: 1, rows: { spacing: [2, 0.8], size: 1, gap: [0.8, 1.2] }, cross: null },
+    strong: {
+      alpha: 0.68,
+      lineThreshold: 0.993,
+      guilloche: 0.7,
+      rows: { spacing: [1.35, 0.45], size: 0.85, gap: [0.6, 0.8] },
+      cross: { spacing: [3.2, 1], size: 0.8, gap: [1, 1.4] },
+    },
+  };
   const CODE_FORMATS = ["QRCode", "MicroQRCode", "RMQRCode", "DataMatrix", "PDF417", "Aztec"];
   const READER_OPTIONS = { formats: CODE_FORMATS, tryHarder: true, tryRotate: true, tryInvert: true, tryDownscale: true, maxNumberOfSymbols: 16 };
   const WATERMARK_FONTS = [
@@ -83,21 +93,13 @@
     return lines.notice && (row + noticeOffset) % NOTICE_EVERY === 0 ? lines.notice : lines.main;
   }
 
-  function drawTextMask(width, height, lines, unit, random) {
-    const canvas = makeCanvas(width, height);
-    const target = context(canvas);
-    target.fillStyle = "#000000";
-    target.fillRect(0, 0, width, height);
-    target.translate(width / 2, height / 2);
-    target.rotate((-(25 + random() * 15) * Math.PI) / 180);
-    target.textBaseline = "middle";
-    const reach = Math.hypot(width, height) / 2 + unit * 2;
+  function drawRows(target, lines, unit, reach, layout, random) {
     const noticeOffset = Math.floor(random() * NOTICE_EVERY);
-    for (let y = -reach, row = 0; y < reach; y += unit * (2 + random() * 0.8), row++) {
+    for (let y = -reach, row = 0; y < reach; y += unit * (layout.spacing[0] + random() * layout.spacing[1]), row++) {
       const text = lineText(lines, row, noticeOffset);
       let x = -reach - random() * unit * 8;
       while (x < reach) {
-        const size = unit * (0.8 + random() * 0.45);
+        const size = unit * layout.size * (0.8 + random() * 0.45);
         const shade = Math.round(120 + random() * 110);
         target.font = `700 ${size.toFixed(1)}px ${pick(WATERMARK_FONTS, random)}`;
         target.fillStyle = `rgb(${shade}, ${shade}, ${shade})`;
@@ -106,8 +108,29 @@
         target.rotate(((random() - 0.5) * 4 * Math.PI) / 180);
         target.fillText(text, 0, 0);
         target.restore();
-        x += target.measureText(text).width + unit * (0.8 + random() * 1.2);
+        x += target.measureText(text).width + unit * (layout.gap[0] + random() * layout.gap[1]);
       }
+    }
+  }
+
+  function drawTextMask(width, height, lines, unit, profile, random) {
+    const canvas = makeCanvas(width, height);
+    const target = context(canvas);
+    target.fillStyle = "#000000";
+    target.fillRect(0, 0, width, height);
+    target.translate(width / 2, height / 2);
+    target.textBaseline = "middle";
+    const reach = Math.hypot(width, height) / 2 + unit * 2;
+    const angle = -(25 + random() * 15);
+    target.save();
+    target.rotate((angle * Math.PI) / 180);
+    drawRows(target, lines, unit, reach, profile.rows, random);
+    target.restore();
+    if (profile.cross) {
+      target.save();
+      target.rotate(((angle + 50 + random() * 15) * Math.PI) / 180);
+      drawRows(target, lines, unit, reach, profile.cross, random);
+      target.restore();
     }
     const pixels = target.getImageData(0, 0, width, height).data;
     release(canvas);
@@ -130,9 +153,10 @@
     return { columns, rows };
   }
 
-  function blendWatermark(data, textMask, width, height, unit, alpha, random) {
+  function blendWatermark(data, textMask, width, height, unit, profile, random) {
+    const { alpha, lineThreshold } = profile;
     const angle = -(0.3 + random() * 0.3);
-    const period = unit * (0.35 + random() * 0.25);
+    const period = unit * (0.35 + random() * 0.25) * profile.guilloche;
     const rowPhase = wave(height, 3, unit * (1.4 + random() * 0.6), random);
     const columnPhase = wave(width, 2, unit * (2 + random() * 0.6), random);
     for (let y = 0; y < height; y++) rowPhase[y] += (y * Math.sin(angle)) / period;
@@ -145,7 +169,7 @@
       const blueRow = blue.rows[y];
       for (let x = 0, i = y * width, p = i * 4; x < width; x++, i++, p += 4) {
         const guilloche = Math.sin(phaseY + columnPhase[x]);
-        const line = guilloche > LINE_THRESHOLD || guilloche < -LINE_THRESHOLD ? LINE_STRENGTH : 0;
+        const line = guilloche > lineThreshold || guilloche < -lineThreshold ? LINE_STRENGTH : 0;
         const letters = textMask[i] / 255;
         const coverage = (letters > line ? letters : line) * alpha * (0.75 + random() * 0.25);
         if (coverage > 0) {
@@ -161,14 +185,15 @@
     }
   }
 
-  function applyWatermark(canvas, lines, alpha) {
+  function applyWatermark(canvas, lines, strength) {
     const random = createRandom();
+    const profile = PROFILES[strength] ?? PROFILES.medium;
     const { width, height } = canvas;
     const unit = Math.max(width, height) / 30;
-    const textMask = drawTextMask(width, height, lines, unit, random);
+    const textMask = drawTextMask(width, height, lines, unit, profile, random);
     const target = context(canvas);
     const image = target.getImageData(0, 0, width, height);
-    blendWatermark(image.data, textMask, width, height, unit, alpha, random);
+    blendWatermark(image.data, textMask, width, height, unit, profile, random);
     target.putImageData(image, 0, 0);
   }
 
@@ -197,9 +222,9 @@
       return { result: "pong" };
     },
 
-    async watermark({ image, lines, alpha, output, quality }) {
+    async watermark({ image, lines, strength, output, quality }) {
       const canvas = imageToCanvas(image);
-      applyWatermark(canvas, lines, alpha);
+      applyWatermark(canvas, lines, strength);
       if (output === "jpeg") {
         const blob = await encodeJpeg(canvas, quality);
         const result = { blob, width: canvas.width, height: canvas.height };

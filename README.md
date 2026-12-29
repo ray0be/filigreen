@@ -27,7 +27,7 @@ pnpm run build
 pnpm run dev
 ```
 
-`pnpm run dev` serves `dist/` with `wrangler dev`, the same runtime as production, on `0.0.0.0:3612`.
+`pnpm run dev` serves `dist/` with `wrangler dev`, the same runtime as production, on `0.0.0.0:3612`. It picks up rebuilt pages but reads `dist/_headers` only when it starts: restart it after a build that changes `src/app.js`, whose hash the Content-Security-Policy pins.
 
 Dependencies are pinned by `pnpm-lock.yaml`: esbuild, pdfjs-dist (Apache-2.0), zxing-wasm (MIT, wrapping zxing-cpp under Apache-2.0) and wrangler. The Node-only `@napi-rs/canvas` optional dependency of pdfjs-dist is excluded.
 
