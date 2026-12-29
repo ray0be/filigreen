@@ -1,0 +1,8 @@
+[
+  { "code": "en", "name": "English", "ogLocale": "en_GB" },
+  { "code": "fr", "name": "Français", "ogLocale": "fr_FR" },
+  { "code": "de", "name": "Deutsch", "ogLocale": "de_DE" },
+  { "code": "it", "name": "Italiano", "ogLocale": "it_IT" },
+  { "code": "es", "name": "Español", "ogLocale": "es_ES" },
+  { "code": "pt", "name": "Português", "ogLocale": "pt_PT" }
+]

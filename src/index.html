@@ -1,22 +1,23 @@
 <!doctype html>
-<html lang="fr">
+<html lang="__LANG__">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta http-equiv="Content-Security-Policy" content="__CSP__" />
     <meta name="referrer" content="no-referrer" />
     <meta name="robots" content="index, follow" />
-    <meta name="description" content="Ajoutez un filigrane impossible à retirer sur vos pièces d'identité et justificatifs, directement dans votre navigateur. Hors ligne, aucun envoi vers un serveur, QR codes et 2D-Doc préservés." />
-    <title>Filigreen · protégez vos documents</title>
-    <link rel="canonical" href="https://filigreen.ray0.be/fr/" />
+    <meta name="description" data-i18n-attr="content:meta.description" />
+    <title data-i18n="meta.title"></title>
+    <link rel="canonical" href="__CANONICAL__" />
+    __ALTERNATES__
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232b8a3e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3Cpath d='m9 12 2 2 4-4'/%3E%3C/svg%3E" />
     <meta name="theme-color" content="#2b8a3e" />
     <meta property="og:type" content="website" />
-    <meta property="og:locale" content="fr_FR" />
+    <meta property="og:locale" content="__OG_LOCALE__" />
     <meta property="og:site_name" content="Filigreen" />
-    <meta property="og:title" content="Filigreen · protégez vos documents" />
-    <meta property="og:description" content="Un filigrane impossible à retirer sur vos pièces d'identité et justificatifs, appliqué dans votre navigateur. Rien n'est envoyé sur un serveur." />
-    <meta property="og:url" content="https://filigreen.ray0.be/fr/" />
+    <meta property="og:title" data-i18n-attr="content:meta.title" />
+    <meta property="og:description" data-i18n-attr="content:meta.ogDescription" />
+    <meta property="og:url" content="__CANONICAL__" />
     <style>__STYLES__</style>
   </head>
   <body>
@@ -26,16 +27,19 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="m9 12 2 2 4-4" /></svg>
           <span>Fili<span class="brand-accent">green</span></span>
         </div>
-        <div id="network-status" class="network" role="status"></div>
+        <div class="topbar-tools">
+          <div id="network-status" class="network" role="status"></div>
+          <select id="language" class="language" data-i18n-attr="aria-label:language.label;title:language.label">__LANGUAGE_OPTIONS__</select>
+        </div>
       </header>
 
-      <nav class="stepper" aria-label="Étapes">
+      <nav class="stepper" data-i18n-attr="aria-label:steps.label">
         <ol>
-          <li><button class="step" type="button" data-goto="0"><span class="dot">1</span><span class="label">Accueil</span></button></li>
-          <li><button class="step" type="button" data-goto="1"><span class="dot">2</span><span class="label">Documents</span></button></li>
-          <li><button class="step" type="button" data-goto="2"><span class="dot">3</span><span class="label">Filigrane</span></button></li>
-          <li><button class="step" type="button" data-goto="3"><span class="dot">4</span><span class="label">Création</span></button></li>
-          <li><button class="step" type="button" data-goto="4"><span class="dot">5</span><span class="label">Téléchargement</span></button></li>
+          <li><button class="step" type="button" data-goto="0"><span class="dot">1</span><span class="label" data-i18n="steps.home"></span></button></li>
+          <li><button class="step" type="button" data-goto="1"><span class="dot">2</span><span class="label" data-i18n="steps.documents"></span></button></li>
+          <li><button class="step" type="button" data-goto="2"><span class="dot">3</span><span class="label" data-i18n="steps.watermark"></span></button></li>
+          <li><button class="step" type="button" data-goto="3"><span class="dot">4</span><span class="label" data-i18n="steps.creation"></span></button></li>
+          <li><button class="step" type="button" data-goto="4"><span class="dot">5</span><span class="label" data-i18n="steps.download"></span></button></li>
         </ol>
         <div class="stepper-track"><div class="stepper-fill" id="stepper-fill"></div></div>
       </nav>
@@ -45,105 +49,106 @@
           <div class="hero-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
           </div>
-          <h1>Protégez vos documents d'identité</h1>
-          <p class="lead">Rassemblez vos pièces dans un seul PDF, marqué d'un filigrane fondu dans l'image. Personne ne pourra le retirer comme un simple calque.</p>
+          <h1 data-i18n="home.title"></h1>
+          <p class="lead" data-i18n="home.lead"></p>
           <div class="callout">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 2 20 20" /><path d="M8.5 16.5a5 5 0 0 1 7 0" /><path d="M2 8.82a15 15 0 0 1 4.17-2.65" /><path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76" /><path d="M16.85 11.25a10 10 0 0 1 2.22 1.68" /><path d="M5 13a10 10 0 0 1 5.24-2.76" /><path d="M12 20h.01" /></svg>
             <div>
-              <strong>Vous pouvez vous déconnecter d'internet.</strong>
-              <p>À partir de maintenant, tout se passe dans votre navigateur. Aucune donnée ne sera envoyée sur un serveur : vos documents restent sur votre appareil et sont en sécurité. Cette application va vous permettre de les protéger.</p>
+              <strong data-i18n="home.offlineTitle"></strong>
+              <p data-i18n="home.offlineText"></p>
             </div>
           </div>
           <ul class="features">
-            <li><strong>100 % local</strong><span>Vos fichiers sont lus et traités dans cet onglet. La page bloque elle-même toute connexion sortante.</span></li>
-            <li><strong>Aplati en image</strong><span>Chaque page devient une image unique : le PDF ne contient aucun objet à supprimer.</span></li>
-            <li><strong>Difficile à effacer</strong><span>Motif irrégulier, couleurs variables et lignes de sécurité couvrent tout le document.</span></li>
-            <li><strong>QR codes et 2D-Doc intacts</strong><span>Détectés automatiquement et laissés nets, ils restent lisibles : votre destinataire peut toujours vérifier l'authenticité de vos justificatifs.</span></li>
+            <li><strong data-i18n="home.localTitle"></strong><span data-i18n="home.localText"></span></li>
+            <li><strong data-i18n="home.flatTitle"></strong><span data-i18n="home.flatText"></span></li>
+            <li><strong data-i18n="home.hardTitle"></strong><span data-i18n="home.hardText"></span></li>
+            <li><strong data-i18n="home.codesTitle"></strong><span data-i18n="home.codesText"></span></li>
           </ul>
-          <button class="btn primary large" type="button" data-action="start">Commencer</button>
+          <button class="btn primary large" type="button" data-action="start" data-i18n="home.start"></button>
         </section>
 
         <section class="panel" data-panel="1" hidden>
-          <h2>Ajoutez vos documents</h2>
-          <p class="muted">Chaque image, et chaque page de vos PDF, deviendra une page du PDF final, dans l'ordre de la liste.</p>
+          <h2 data-i18n="documents.title"></h2>
+          <p class="muted" data-i18n="documents.intro"></p>
           <div class="dropzone" id="dropzone">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m17 8-5-5-5 5" /><path d="M12 3v12" /></svg>
-            <strong>Glissez-déposez vos fichiers ici</strong>
-            <span class="or">ou</span>
-            <button class="btn secondary" type="button" data-action="pick">Choisir des fichiers</button>
+            <strong data-i18n="documents.drop"></strong>
+            <span class="or" data-i18n="documents.or"></span>
+            <button class="btn secondary" type="button" data-action="pick" data-i18n="documents.pick"></button>
             <span class="formats">PDF, JPG, PNG, WebP, GIF, BMP, AVIF</span>
             <input type="file" id="file-input" multiple accept="application/pdf,.pdf,image/*" hidden />
           </div>
           <p class="documents-summary" id="documents-summary" hidden></p>
           <ul class="documents" id="documents"></ul>
           <div class="actions">
-            <button class="btn ghost" type="button" data-action="back">Retour</button>
-            <button class="btn primary" type="button" data-action="next" id="documents-next" disabled>Continuer</button>
+            <button class="btn ghost" type="button" data-action="back" data-i18n="common.back"></button>
+            <button class="btn primary" type="button" data-action="next" id="documents-next" disabled data-i18n="common.continue"></button>
           </div>
         </section>
 
         <section class="panel" data-panel="2" hidden>
-          <h2>Personnalisez le filigrane</h2>
-          <p class="muted">Indiquez à qui et pourquoi vous envoyez cette copie : elle ne pourra pas servir à autre chose.</p>
+          <h2 data-i18n="watermark.title"></h2>
+          <p class="muted" data-i18n="watermark.intro"></p>
           <div class="watermark-layout">
             <form class="fields" id="watermark-form" autocomplete="off">
-              <label class="field">Destinataire<input type="text" id="recipient" maxlength="60" placeholder="Agence Immobilière Dupont" /></label>
-              <label class="field"><span>Motif <span class="optional">(facultatif)</span></span><input type="text" id="purpose" maxlength="60" placeholder="Dossier de location" /></label>
-              <label class="field"><span>Date <span class="optional">(facultatif)</span></span><input type="date" id="date" /></label>
-              <label class="check"><input type="checkbox" id="disclaimer" checked />Ajouter « Non valable pour tout autre usage » sur des lignes à part</label>
+              <label class="field"><span data-i18n="watermark.recipient"></span><input type="text" id="recipient" maxlength="60" data-i18n-attr="placeholder:watermark.recipientPlaceholder" /></label>
+              <label class="field"><span><span data-i18n="watermark.purpose"></span> <span class="optional" data-i18n="common.optional"></span></span><input type="text" id="purpose" maxlength="60" data-i18n-attr="placeholder:watermark.purposePlaceholder" /></label>
+              <label class="field"><span><span data-i18n="watermark.date"></span> <span class="optional" data-i18n="common.optional"></span></span><input type="date" id="date" /></label>
+              <label class="field"><span data-i18n="watermark.language"></span><select id="watermark-language">__LANGUAGE_OPTIONS__</select></label>
+              <label class="check"><input type="checkbox" id="disclaimer" checked /><span data-i18n="watermark.noticeOption"></span></label>
               <fieldset class="segmented">
-                <legend>Intensité</legend>
+                <legend data-i18n="watermark.strength"></legend>
                 <div class="options">
-                  <label><input type="radio" name="strength" value="light" /><span>Légère</span></label>
-                  <label><input type="radio" name="strength" value="medium" checked /><span>Moyenne</span></label>
-                  <label><input type="radio" name="strength" value="strong" /><span>Forte</span></label>
+                  <label><input type="radio" name="strength" value="light" /><span data-i18n="watermark.strengthLight"></span></label>
+                  <label><input type="radio" name="strength" value="medium" checked /><span data-i18n="watermark.strengthMedium"></span></label>
+                  <label><input type="radio" name="strength" value="strong" /><span data-i18n="watermark.strengthStrong"></span></label>
                 </div>
               </fieldset>
               <p class="hint" id="strength-hint"></p>
               <div class="codes">
-                <strong>Codes préservés</strong>
-                <p class="hint">Les QR codes et 2D-Doc cochés restent nets et lisibles par les lecteurs. Le filigrane couvre tout le reste de la page.</p>
+                <strong data-i18n="codes.title"></strong>
+                <p class="hint" data-i18n="codes.intro"></p>
                 <ul class="codes-list" id="codes-list"></ul>
-                <p class="hint" id="codes-empty">Aucun QR code ni 2D-Doc détecté dans vos documents.</p>
-                <p class="hint">Un code n'a pas été détecté ? Utilisez « Rechercher un code non détecté » sous l'aperçu, puis cliquez sur le code : la recherche est relancée à cet endroit, en plus haute résolution.</p>
+                <p class="hint" id="codes-empty" data-i18n="codes.empty"></p>
+                <p class="hint" data-i18n="codes.help"></p>
               </div>
               <div class="text-preview">
-                <span>Texte du filigrane</span>
+                <span data-i18n="watermark.textTitle"></span>
                 <p id="watermark-text"></p>
                 <p class="notice" id="watermark-notice" hidden></p>
               </div>
             </form>
             <figure class="preview">
-              <div class="preview-frame"><canvas id="preview-canvas" width="1" height="1" aria-label="Aperçu de la première page avec son filigrane"></canvas></div>
+              <div class="preview-frame"><canvas id="preview-canvas" width="1" height="1" data-i18n-attr="aria-label:preview.label"></canvas></div>
               <div class="preview-nav">
-                <button class="icon-button" type="button" data-action="preview-prev" id="preview-prev" aria-label="Page précédente" title="Page précédente"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg></button>
-                <span id="preview-page">Page 1 sur 1</span>
-                <button class="icon-button" type="button" data-action="preview-next" id="preview-next" aria-label="Page suivante" title="Page suivante"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg></button>
+                <button class="icon-button" type="button" data-action="preview-prev" id="preview-prev" data-i18n-attr="aria-label:preview.previous;title:preview.previous"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg></button>
+                <span id="preview-page"></span>
+                <button class="icon-button" type="button" data-action="preview-next" id="preview-next" data-i18n-attr="aria-label:preview.next;title:preview.next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg></button>
               </div>
               <button class="btn secondary pick-code" type="button" data-action="pick-code" id="pick-code" aria-pressed="false">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2" /><path d="M17 3h2a2 2 0 0 1 2 2v2" /><path d="M21 17v2a2 2 0 0 1-2 2h-2" /><path d="M7 21H5a2 2 0 0 1-2-2v-2" /><rect x="8" y="8" width="8" height="8" rx="1" /></svg>
-                <span id="pick-code-label">Rechercher un code non détecté</span>
+                <span id="pick-code-label" data-i18n="preview.pick"></span>
               </button>
               <p class="preview-status" id="preview-status" role="status" aria-live="polite" hidden></p>
-              <figcaption>Le motif change à chaque page et à chaque création. Les codes préservés sont encadrés en vert, uniquement dans cet aperçu.</figcaption>
+              <figcaption data-i18n="preview.caption"></figcaption>
             </figure>
           </div>
           <div class="actions">
-            <button class="btn ghost" type="button" data-action="back">Retour</button>
-            <button class="btn primary" type="button" data-action="next" id="watermark-next" disabled>Créer le PDF</button>
+            <button class="btn ghost" type="button" data-action="back" data-i18n="common.back"></button>
+            <button class="btn primary" type="button" data-action="next" id="watermark-next" disabled data-i18n="watermark.create"></button>
           </div>
         </section>
 
         <section class="panel center" data-panel="3" hidden>
           <div class="spinner" id="generation-spinner"></div>
-          <h2>Création du PDF</h2>
-          <p class="muted" id="progress-label" aria-live="polite">Préparation…</p>
+          <h2 data-i18n="creation.title"></h2>
+          <p class="muted" id="progress-label" aria-live="polite" data-i18n="creation.preparing"></p>
           <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress"><div class="progress-fill" id="progress-fill"></div></div>
-          <p class="muted small">Tout est calculé sur votre appareil. Comptez quelques secondes par page.</p>
+          <p class="muted small" data-i18n="creation.note"></p>
           <div class="alert" id="generation-error" role="alert" hidden></div>
           <div class="actions" id="generation-actions" hidden>
-            <button class="btn ghost" type="button" data-action="edit">Retour au filigrane</button>
-            <button class="btn primary" type="button" data-action="retry">Réessayer</button>
+            <button class="btn ghost" type="button" data-action="edit" data-i18n="creation.backToWatermark"></button>
+            <button class="btn primary" type="button" data-action="retry" data-i18n="creation.retry"></button>
           </div>
         </section>
 
@@ -152,14 +157,14 @@
             <div class="success-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
             </div>
-            <h2>Votre PDF protégé est prêt</h2>
+            <h2 data-i18n="output.title"></h2>
             <p class="muted" id="output-summary"></p>
           </div>
           <div class="download-row">
-            <label class="field">Nom du fichier<input type="text" id="filename" maxlength="120" /></label>
-            <a class="btn primary large" id="download" href="#" download="copie.pdf">
+            <label class="field"><span data-i18n="output.filename"></span><input type="text" id="filename" maxlength="120" /></label>
+            <a class="btn primary large" id="download" href="#" download="copy.pdf">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /><path d="M12 15V3" /></svg>
-              Télécharger
+              <span data-i18n="output.download"></span>
             </a>
           </div>
           <div class="checks" id="output-checks" hidden>
@@ -168,22 +173,23 @@
           </div>
           <ul class="output-pages" id="output-pages"></ul>
           <div class="tips">
-            <strong>Bons réflexes</strong>
-            <p>Envoyez uniquement cette copie et gardez l'original hors ligne. Créez une copie différente pour chaque destinataire : en cas de fuite, vous saurez d'où elle vient.</p>
+            <strong data-i18n="output.tipsTitle"></strong>
+            <p data-i18n="output.tips"></p>
           </div>
           <div class="actions">
-            <button class="btn ghost" type="button" data-action="edit">Modifier le filigrane</button>
-            <button class="btn secondary" type="button" data-action="reset">Tout effacer et recommencer</button>
+            <button class="btn ghost" type="button" data-action="edit" data-i18n="output.edit"></button>
+            <button class="btn secondary" type="button" data-action="reset" data-i18n="output.reset"></button>
           </div>
         </section>
       </main>
 
       <footer class="footer">
-        <p>Aucune requête réseau : la politique de sécurité de la page les interdit. Vos fichiers ne quittent jamais cet onglet.</p>
-        <p>Embarqués dans cette page : pdf.js (Mozilla, licence Apache 2.0) pour lire les PDF, zxing-cpp (licence Apache 2.0) et zxing-wasm (licence MIT) pour lire les codes.</p>
+        <p data-i18n="footer.network"></p>
+        <p data-i18n="footer.licenses"></p>
       </footer>
     </div>
 
+    <script type="application/json" id="messages">__MESSAGES__</script>
     <script type="application/x-gzip-base64" id="pdfjs-lib">__PDFJS_LIB__</script>
     <script type="application/x-gzip-base64" id="pdfjs-worker">__PDFJS_WORKER__</script>
     <script type="application/x-gzip-base64" id="zxing-lib">__ZXING_LIB__</script>

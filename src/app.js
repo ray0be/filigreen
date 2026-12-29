@@ -12,7 +12,6 @@ const A4_SHORT = 595.28;
 const A4_LONG = 841.89;
 const PAGE_MARGIN = 28;
 const QUIET_ZONE_MODULES = 4;
-const NOTICE_TEXT = "Non valable pour tout autre usage";
 const WORKER_START_TIMEOUT = 5000;
 const PAGE_STRATEGIES = [{ scale: 1, options: {} }];
 const REGION_STRATEGIES = [1, 2].flatMap((scale) =>
@@ -20,9 +19,9 @@ const REGION_STRATEGIES = [1, 2].flatMap((scale) =>
 );
 
 const STRENGTHS = {
-  light: { alpha: 0.45, hint: "Discret, mais plus facile à atténuer." },
-  medium: { alpha: 0.6, hint: "Bon équilibre entre lisibilité et protection." },
-  strong: { alpha: 0.75, hint: "Protection maximale, document un peu moins lisible." },
+  light: { alpha: 0.45, hint: "watermark.hintLight" },
+  medium: { alpha: 0.6, hint: "watermark.hintMedium" },
+  strong: { alpha: 0.75, hint: "watermark.hintStrong" },
 };
 
 const ICONS = {
@@ -34,9 +33,18 @@ const ICONS = {
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
 };
 
-class AppError extends Error {}
+class AppError extends Error {
+  constructor(key) {
+    super(key);
+    this.key = key;
+  }
+}
 
 const $ = (selector) => document.querySelector(selector);
+const I18N = JSON.parse($("#messages").textContent);
+const LANGUAGE_CODES = I18N.languages.map((language) => language.code);
+const LANGUAGE_PATH = new RegExp(`^/(${LANGUAGE_CODES.join("|")})/$`);
+const LANGUAGE_PATH_SUFFIX = new RegExp(`/(${LANGUAGE_CODES.join("|")})/$`);
 const panels = [...document.querySelectorAll("[data-panel]")];
 const stepButtons = [...document.querySelectorAll("[data-goto]")];
 const LAST_STEP = stepButtons.length - 1;
@@ -48,12 +56,28 @@ const state = {
   nextZoneId: 1,
   output: null,
   generating: false,
+  language: document.documentElement.lang,
+  watermarkLanguageFollows: true,
+  previewStatus: null,
+  progress: null,
+  generationError: null,
   preview: { index: 0, key: null, base: null, token: 0, timer: 0, searching: false, picking: false },
 };
 
 let pdfjsPromise = null;
 let tasksPromise = null;
 let codesPromise = null;
+
+function localeOf(language) {
+  return (I18N.languages.find((entry) => entry.code === language)?.ogLocale ?? "en_GB").replace("_", "-");
+}
+
+function t(key, params = {}, language = state.language) {
+  const messages = I18N.messages[language] ?? I18N.messages.en;
+  let message = messages[key] ?? I18N.messages.en[key] ?? key;
+  if (typeof message === "object") message = message[new Intl.PluralRules(localeOf(language)).select(params.count ?? 0)] ?? message.other;
+  return message.replace(/\{(\w+)\}/g, (_, name) => String(params[name] ?? ""));
+}
 
 function h(tag, attributes = {}, ...children) {
   const element = document.createElement(tag);
@@ -100,7 +124,7 @@ function scaleCanvas(source, width, height) {
 
 function canvasToBlob(canvas, type, quality) {
   const dataUrl = canvas.toDataURL(type, quality);
-  if (!dataUrl.startsWith(`data:${type};base64,`)) throw new AppError("Mémoire insuffisante pour traiter cette page.");
+  if (!dataUrl.startsWith(`data:${type};base64,`)) throw new AppError("errors.memory");
   const binary = atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
@@ -119,12 +143,9 @@ function fitSize(width, height, maxSide, minSide) {
 }
 
 function formatSize(bytes) {
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} Ko`;
-  return `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} Mo`;
-}
-
-function plural(count, singular, pluralForm) {
-  return `${count} ${count > 1 ? pluralForm : singular}`;
+  const format = (value, digits) => new Intl.NumberFormat(localeOf(state.language), { maximumFractionDigits: digits }).format(value);
+  if (bytes < 1024 * 1024) return t("unit.kb", { value: format(Math.max(1, Math.round(bytes / 1024)), 0) });
+  return t("unit.mb", { value: format(bytes / (1024 * 1024), 1) });
 }
 
 function todayIso() {
@@ -134,9 +155,10 @@ function todayIso() {
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
-function formatDate(iso) {
-  const [year, month, day] = iso.split("-");
-  return `${day}/${month}/${year}`;
+function formatDate(iso, locale) {
+  const [year, month, day] = iso.split("-").map(Number);
+  const format = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  return format.format(new Date(Date.UTC(year, month - 1, day)));
 }
 
 function slugify(value) {
@@ -166,7 +188,7 @@ function loadScript(url) {
     const script = document.createElement("script");
     script.src = url;
     script.onload = resolve;
-    script.onerror = () => reject(new AppError("Le moteur de traitement n'a pas pu démarrer."));
+    script.onerror = () => reject(new AppError("errors.engine"));
     document.head.append(script);
   });
 }
@@ -285,10 +307,10 @@ async function readCodes(canvas, strategies) {
 }
 
 function codeLabel(format, text) {
-  if (format.startsWith("DataMatrix")) return /^DC0\d/.test(text) ? "2D-Doc" : "DataMatrix";
-  if (/QRCode/.test(format)) return "QR code";
-  if (/PDF417/.test(format)) return "PDF417";
-  if (format.startsWith("Aztec")) return "code Aztec";
+  if (format.startsWith("DataMatrix")) return /^DC0\d/.test(text) ? "code.twoDDoc" : "code.dataMatrix";
+  if (/QRCode/.test(format)) return "code.qr";
+  if (/PDF417/.test(format)) return "code.pdf417";
+  if (format.startsWith("Aztec")) return "code.aztec";
   return format;
 }
 
@@ -334,13 +356,7 @@ function loadImage(file) {
     const fail = () => {
       URL.revokeObjectURL(url);
       const heic = /\.(heic|heif)$/i.test(file.name) || /hei[cf]/i.test(file.type);
-      reject(
-        new AppError(
-          heic
-            ? "Ce navigateur ne lit pas le format HEIC : exportez la photo en JPG puis ajoutez-la."
-            : "Impossible de lire cette image dans ce navigateur.",
-        ),
-      );
+      reject(new AppError(heic ? "errors.heic" : "errors.image"));
     };
     image.onerror = fail;
     image.src = url;
@@ -348,7 +364,7 @@ function loadImage(file) {
       if (image.naturalWidth > 0 && image.naturalHeight > 0) resolve(image);
       else {
         URL.revokeObjectURL(url);
-        reject(new AppError("Cette image n'a pas de dimensions lisibles."));
+        reject(new AppError("errors.imageSize"));
       }
     }, fail);
   });
@@ -604,11 +620,11 @@ function buildPdf(pages) {
 }
 
 function describeError(error) {
-  if (error instanceof AppError) return error.message;
-  if (error?.name === "PasswordException") return "PDF protégé par mot de passe : retirez la protection, puis ajoutez-le à nouveau.";
-  if (error?.name === "InvalidPDFException") return "Ce PDF semble endommagé ou invalide.";
+  if (error instanceof AppError) return error.key;
+  if (error?.name === "PasswordException") return "errors.password";
+  if (error?.name === "InvalidPDFException") return "errors.invalidPdf";
   console.error(error);
-  return "Impossible de traiter ce fichier dans ce navigateur.";
+  return "errors.generic";
 }
 
 function isPdf(file) {
@@ -653,7 +669,8 @@ async function findCodes(doc) {
   doc.codes = [];
   try {
     for (let pageNumber = 1; pageNumber <= doc.pageCount; pageNumber++) {
-      doc.progress = doc.pageCount > 1 ? `Recherche de QR codes et 2D-Doc, page ${pageNumber} sur ${doc.pageCount}…` : "Recherche de QR codes et 2D-Doc…";
+      doc.progress =
+        doc.pageCount > 1 ? { key: "documents.searchingPage", params: { page: pageNumber, total: doc.pageCount } } : { key: "documents.searching" };
       renderDocumentList();
       const { canvas } = await renderPage(doc, pageNumber, DETECT_SIDE, 0);
       const zones = await detectCodes(canvas);
@@ -670,7 +687,7 @@ async function findCodes(doc) {
 
 async function inspectDocument(doc) {
   try {
-    if (doc.kind === "unknown") throw new AppError("Format non pris en charge : ajoutez un PDF ou une image.");
+    if (doc.kind === "unknown") throw new AppError("errors.unsupported");
     if (doc.kind === "pdf") {
       doc.pdf = await openPdf(doc.file);
       doc.pageCount = doc.pdf.numPages;
@@ -699,7 +716,7 @@ async function addFiles(files) {
     pdf: null,
     codes: [],
     codesChecked: false,
-    progress: "Lecture…",
+    progress: { key: "documents.reading" },
     status: "loading",
     error: null,
   }));
@@ -713,17 +730,18 @@ async function addFiles(files) {
 }
 
 function describeCodes(zones) {
-  const labels = [...new Set(zones.map((zone) => zone.label))].join(", ");
-  return `${plural(zones.length, "code détecté", "codes détectés")} (${labels})`;
+  const labels = [...new Set(zones.map((zone) => t(zone.label)))].join(", ");
+  return t("documents.codesFound", { count: zones.length, labels });
 }
 
 function documentDetails(doc) {
-  if (doc.status === "loading") return doc.progress;
-  if (doc.status === "error") return doc.error;
+  if (doc.status === "loading") return t(doc.progress.key, doc.progress.params);
+  if (doc.status === "error") return t(doc.error);
   const zones = doc.codes.flat();
-  const parts = [doc.kind === "pdf" ? "PDF" : "Image", plural(doc.pageCount, "page", "pages"), formatSize(doc.file.size)];
+  const kind = t(doc.kind === "pdf" ? "documents.kindPdf" : "documents.kindImage");
+  const parts = [kind, t("common.pages", { count: doc.pageCount }), formatSize(doc.file.size)];
   if (zones.length) parts.push(describeCodes(zones));
-  else if (!doc.codesChecked) parts.push("recherche de codes impossible");
+  else if (!doc.codesChecked) parts.push(t("documents.codesUnchecked"));
   return parts.join(" · ");
 }
 
@@ -755,9 +773,9 @@ function documentItem(doc, index) {
     h(
       "div",
       { class: "tools" },
-      iconButton("move-up", doc.id, "Monter", ICONS.up, index === 0),
-      iconButton("move-down", doc.id, "Descendre", ICONS.down, index === state.documents.length - 1),
-      iconButton("remove", doc.id, "Retirer", ICONS.remove, false, "danger"),
+      iconButton("move-up", doc.id, t("documents.moveUp"), ICONS.up, index === 0),
+      iconButton("move-down", doc.id, t("documents.moveDown"), ICONS.down, index === state.documents.length - 1),
+      iconButton("remove", doc.id, t("documents.remove"), ICONS.remove, false, "danger"),
     ),
   );
 }
@@ -781,8 +799,8 @@ function renderDocumentList() {
   const summary = $("#documents-summary");
   summary.hidden = state.documents.length === 0;
   summary.textContent = [
-    `${plural(ready.length, "document prêt", "documents prêts")} · ${plural(pages, "page", "pages")} au total`,
-    failed ? `${plural(failed, "fichier ignoré", "fichiers ignorés")}` : null,
+    t("documents.summary", { ready: t("documents.ready", { count: ready.length }), pages: t("common.pages", { count: pages }) }),
+    failed ? t("documents.ignored", { count: failed }) : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -826,21 +844,25 @@ function readSettings() {
     date: $("#date").value,
     disclaimer: $("#disclaimer").checked,
     strength: document.querySelector('input[name="strength"]:checked').value,
+    watermarkLanguage: $("#watermark-language").value,
   };
 }
 
 function composeWatermarkLines(settings) {
-  const parts = [`Copie destinée à ${settings.recipient || "…"}`];
+  const language = settings.watermarkLanguage;
+  const locale = localeOf(language);
+  const parts = [t("stamp.copyFor", { recipient: settings.recipient || "…" }, language)];
   if (settings.purpose) parts.push(settings.purpose);
-  if (settings.date) parts.push(formatDate(settings.date));
+  if (settings.date) parts.push(formatDate(settings.date, locale));
   return {
-    main: parts.join(" – ").toLocaleUpperCase("fr-FR"),
-    notice: settings.disclaimer ? NOTICE_TEXT.toLocaleUpperCase("fr-FR") : null,
+    main: parts.join(" – ").toLocaleUpperCase(locale),
+    notice: settings.disclaimer ? t("stamp.notice", {}, language).toLocaleUpperCase(locale) : null,
   };
 }
 
 function describeLines(lines) {
-  return lines.notice ? `« ${lines.main} » et « ${lines.notice} »` : `« ${lines.main} »`;
+  if (lines.notice) return t("output.textTwo", { main: lines.main, notice: lines.notice });
+  return t("output.textOne", { main: lines.main });
 }
 
 function renderSettings() {
@@ -848,8 +870,8 @@ function renderSettings() {
   const lines = composeWatermarkLines(settings);
   $("#watermark-text").textContent = lines.main;
   $("#watermark-notice").hidden = !lines.notice;
-  $("#watermark-notice").textContent = lines.notice ? `Une ligne sur trois : ${lines.notice}` : "";
-  $("#strength-hint").textContent = STRENGTHS[settings.strength].hint;
+  $("#watermark-notice").textContent = lines.notice ? t("watermark.noticeEvery", { notice: lines.notice }) : "";
+  $("#strength-hint").textContent = t(STRENGTHS[settings.strength].hint);
   $("#watermark-next").disabled = !settings.recipient;
 }
 
@@ -866,9 +888,9 @@ function renderCodes() {
           "label",
           { class: "check" },
           h("input", { type: "checkbox", "data-zone": zone.key, "data-page": index, checked: zone.enabled }),
-          `Page ${index + 1} · ${zone.label}`,
+          t("codes.item", { page: index + 1, label: t(zone.label) }),
         ),
-        h("button", { class: "link", type: "button", "data-action": "preview-page", "data-page": index }, "Voir"),
+        h("button", { class: "link", type: "button", "data-action": "preview-page", "data-page": index }, t("codes.view")),
       ),
     ),
   );
@@ -895,11 +917,17 @@ function outlineZone(context, zone, width, height) {
   context.restore();
 }
 
-function setPreviewStatus(message, tone) {
+function setPreviewStatus(key, tone, labels = []) {
+  state.previewStatus = key ? { key, tone, labels } : null;
+  renderPreviewStatus();
+}
+
+function renderPreviewStatus() {
   const status = $("#preview-status");
-  status.hidden = !message;
-  status.textContent = message ?? "";
-  status.className = `preview-status ${tone ?? ""}`.trim();
+  const current = state.previewStatus;
+  status.hidden = !current;
+  status.textContent = current ? t(current.key, { labels: current.labels.map((label) => t(label)).join(", ") }) : "";
+  status.className = `preview-status ${current?.tone ?? ""}`.trim();
 }
 
 async function refreshPreview() {
@@ -909,7 +937,7 @@ async function refreshPreview() {
   const job = jobs[state.preview.index];
   const key = `${job.doc.id}:${job.pageNumber}`;
   const token = ++state.preview.token;
-  $("#preview-page").textContent = `Page ${state.preview.index + 1} sur ${jobs.length}`;
+  $("#preview-page").textContent = t("preview.page", { page: state.preview.index + 1, total: jobs.length });
   $("#preview-prev").disabled = state.preview.index === 0;
   $("#preview-next").disabled = state.preview.index === jobs.length - 1;
   try {
@@ -978,10 +1006,10 @@ function mergeFoundZones(job, found) {
 }
 
 function describeOutcome(outcome) {
-  const list = (labels) => [...new Set(labels)].join(", ");
-  if (outcome.added.length) return { tone: "ok", message: `${list(outcome.added)} trouvé et préservé.` };
-  if (outcome.reactivated.length) return { tone: "ok", message: `${list(outcome.reactivated)} de nouveau préservé.` };
-  return { tone: "", message: "Ce code est déjà préservé." };
+  const unique = (labels) => [...new Set(labels)];
+  if (outcome.added.length) return { tone: "ok", key: "preview.found", labels: unique(outcome.added) };
+  if (outcome.reactivated.length) return { tone: "ok", key: "preview.reactivated", labels: unique(outcome.reactivated) };
+  return { tone: "", key: "preview.known", labels: [] };
 }
 
 function setPicking(picking) {
@@ -989,9 +1017,13 @@ function setPicking(picking) {
   state.preview.picking = picking;
   $("#preview-canvas").classList.toggle("picking", picking);
   $("#pick-code").setAttribute("aria-pressed", String(picking));
-  $("#pick-code-label").textContent = picking ? "Annuler la recherche" : "Rechercher un code non détecté";
-  if (picking) setPreviewStatus("Cliquez au centre du code dans l'aperçu. Échap pour annuler.", "busy");
+  renderPickLabel();
+  if (picking) setPreviewStatus("preview.instructions", "busy");
   else if (wasPicking && !state.preview.searching) setPreviewStatus(null);
+}
+
+function renderPickLabel() {
+  $("#pick-code-label").textContent = t(state.preview.picking ? "preview.cancel" : "preview.pick");
 }
 
 function togglePicking() {
@@ -1011,22 +1043,22 @@ async function searchCodeAt(event) {
   setPicking(false);
   $("#pick-code").disabled = true;
   $("#preview-canvas").classList.add("searching");
-  setPreviewStatus("Recherche d'un code à cet endroit, en haute résolution…", "busy");
+  setPreviewStatus("preview.searching", "busy");
   try {
     const found = await detectInRegion({ pdf: job.doc.pdf, file: job.doc.file, pageNumber: job.pageNumber }, clickRegion(x, y, base.width, base.height));
     if (!found.length) {
-      setPreviewStatus("Aucun code lisible trouvé à cet endroit. Cliquez au centre du code, ou utilisez un scan plus net.", "warning");
+      setPreviewStatus("preview.notFound", "warning");
       return;
     }
-    const { tone, message } = describeOutcome(mergeFoundZones(job, found));
-    setPreviewStatus(message, tone);
+    const { tone, key, labels } = describeOutcome(mergeFoundZones(job, found));
+    setPreviewStatus(key, tone, labels);
     invalidateOutput();
     renderCodes();
     renderDocumentList();
     refreshPreview();
   } catch (error) {
     console.error(error);
-    setPreviewStatus("La recherche n'a pas pu aboutir dans ce navigateur.", "warning");
+    setPreviewStatus("preview.failed", "warning");
   } finally {
     state.preview.searching = false;
     $("#pick-code").disabled = false;
@@ -1034,33 +1066,46 @@ async function searchCodeAt(event) {
   }
 }
 
-function setProgress(done, total, label) {
-  const percent = total ? Math.round((done / total) * 100) : 0;
-  $("#progress-fill").style.width = `${percent}%`;
-  $("#progress").setAttribute("aria-valuenow", String(percent));
-  $("#progress-label").textContent = label;
+function setProgress(done, total, key, params) {
+  state.progress = { done, total, key, params };
+  renderProgress();
 }
 
-function showGenerationError(message) {
-  $("#generation-error").hidden = !message;
-  $("#generation-error").textContent = message ?? "";
-  $("#generation-actions").hidden = !message;
-  $("#generation-spinner").hidden = Boolean(message);
+function renderProgress() {
+  const { progress } = state;
+  if (!progress) return;
+  const percent = progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
+  $("#progress-fill").style.width = `${percent}%`;
+  $("#progress").setAttribute("aria-valuenow", String(percent));
+  $("#progress-label").textContent = t(progress.key, progress.params);
+}
+
+function showGenerationError(key) {
+  state.generationError = key;
+  renderGenerationError();
+}
+
+function renderGenerationError() {
+  const key = state.generationError;
+  $("#generation-error").hidden = !key;
+  $("#generation-error").textContent = key ? t(key) : "";
+  $("#generation-actions").hidden = !key;
+  $("#generation-spinner").hidden = Boolean(key);
 }
 
 function defaultFilename(settings) {
-  const parts = ["copie", slugify(settings.recipient), settings.date].filter(Boolean);
+  const parts = [t("output.filePrefix"), slugify(settings.recipient), settings.date].filter(Boolean);
   return `${parts.join("-")}.pdf`;
 }
 
 function normalizedFilename() {
   const raw = $("#filename").value.trim().replace(/[\\/:*?"<>|]+/g, "-");
-  const name = raw || "copie-filigranee";
+  const name = raw || t("output.fileFallback");
   return /\.pdf$/i.test(name) ? name : `${name}.pdf`;
 }
 
 function checkItem(check) {
-  const text = check.readable ? `Page ${check.page} · ${check.label} lisible` : `Page ${check.page} · ${check.label} illisible après création`;
+  const text = t(check.readable ? "output.checkReadable" : "output.checkUnreadable", { page: check.page, label: t(check.label) });
   return h("li", { class: check.readable ? "ok" : "ko" }, h("span", { class: "mark" }, check.readable ? "✓" : "!"), text);
 }
 
@@ -1069,27 +1114,34 @@ function renderChecks(checks) {
   box.hidden = checks !== null && checks.length === 0;
   box.classList.toggle("warning", checks === null || checks.some((check) => !check.readable));
   if (checks === null) {
-    $("#output-checks-title").textContent = "Lisibilité des codes non vérifiée";
-    $("#output-checks-list").replaceChildren(h("li", {}, "Le lecteur de codes n'a pas pu relire le PDF. Vérifiez les codes avec votre téléphone avant l'envoi."));
+    $("#output-checks-title").textContent = t("output.checksUnknownTitle");
+    $("#output-checks-list").replaceChildren(h("li", {}, t("output.checksUnknown")));
     return;
   }
   const failures = checks.filter((check) => !check.readable).length;
   $("#output-checks-title").textContent = failures
-    ? `${plural(failures, "code n'a", "codes n'ont")} pas pu être relu${failures > 1 ? "s" : ""} dans le PDF final`
-    : `${plural(checks.length, "code relu", "codes relus")} avec succès dans le PDF final`;
+    ? t("output.checksFailed", { count: failures })
+    : t("output.checksOk", { count: checks.length });
   $("#output-checks-list").replaceChildren(...checks.map(checkItem));
 }
 
 function renderOutput() {
   const { output } = state;
-  $("#output-summary").textContent = `${plural(output.pages.length, "page", "pages")} · ${formatSize(output.size)} · ${describeLines(output.lines)}`;
   $("#filename").value = defaultFilename(output.settings);
   const link = $("#download");
   link.href = output.url;
   link.download = normalizedFilename();
+  renderOutputTexts();
+}
+
+function renderOutputTexts() {
+  const { output } = state;
+  if (!output) return;
+  const pages = t("common.pages", { count: output.pages.length });
+  $("#output-summary").textContent = `${pages} · ${formatSize(output.size)} · ${describeLines(output.lines)}`;
   renderChecks(output.checks);
   $("#output-pages").replaceChildren(
-    ...output.pages.map((url, index) => h("li", {}, h("img", { src: url, alt: `Page ${index + 1}` }))),
+    ...output.pages.map((url, index) => h("li", {}, h("img", { src: url, alt: t("output.pageAlt", { page: index + 1 }) }))),
   );
 }
 
@@ -1131,6 +1183,7 @@ async function generate() {
   renderStepper();
   disposeOutput();
   showGenerationError(null);
+  setProgress(0, 1, "creation.preparing");
   const settings = readSettings();
   const lines = composeWatermarkLines(settings);
   const alpha = STRENGTHS[settings.strength].alpha;
@@ -1138,7 +1191,7 @@ async function generate() {
   const pages = [];
   try {
     for (const [index, job] of jobs.entries()) {
-      setProgress(index, jobs.length + 1, `Page ${index + 1} sur ${jobs.length} · ${job.doc.file.name}`);
+      setProgress(index, jobs.length + 1, "creation.page", { page: index + 1, total: jobs.length, name: job.doc.file.name });
       await pause();
       const { canvas, pageSize, patches } = await renderForOutput(job);
       const jpeg = await watermarkCanvas(canvas, lines, alpha, "jpeg");
@@ -1147,7 +1200,7 @@ async function generate() {
       pages.push({ bytes: new Uint8Array(await jpeg.blob.arrayBuffer()), width: jpeg.width, height: jpeg.height, pageSize, patches, preview });
       patches.forEach((patch) => releaseCanvas(patch.canvas));
     }
-    setProgress(jobs.length, jobs.length + 1, "Assemblage du PDF…");
+    setProgress(jobs.length, jobs.length + 1, "creation.assembling");
     await pause();
     const pdf = buildPdf(pages);
     const expected = pages.flatMap((page, index) => {
@@ -1156,7 +1209,7 @@ async function generate() {
     });
     let checks = [];
     if (expected.length) {
-      setProgress(jobs.length, jobs.length + 1, "Vérification de la lisibilité des codes…");
+      setProgress(jobs.length, jobs.length + 1, "creation.verifying");
       await pause();
       checks = await verifyCodes(pdf, expected).catch((error) => {
         console.error(error);
@@ -1225,6 +1278,8 @@ function reset() {
   disposeOutput();
   disposePreview();
   $("#watermark-form").reset();
+  state.watermarkLanguageFollows = true;
+  $("#watermark-language").value = state.language;
   $("#date").value = todayIso();
   $("#file-input").value = "";
   renderDocuments();
@@ -1241,7 +1296,52 @@ function renderNetworkStatus() {
   const element = $("#network-status");
   const offline = !navigator.onLine;
   element.className = `network ${offline ? "offline" : "online"}`;
-  element.textContent = offline ? "Hors ligne" : "En ligne · vous pouvez couper internet";
+  element.textContent = t(offline ? "network.offline" : "network.online");
+}
+
+function translateStaticTexts() {
+  document.querySelectorAll("[data-i18n]").forEach((element) => {
+    element.textContent = t(element.dataset.i18n);
+  });
+  document.querySelectorAll("[data-i18n-attr]").forEach((element) => {
+    element.dataset.i18nAttr.split(";").forEach((pair) => {
+      const [name, key] = pair.split(":");
+      element.setAttribute(name, t(key));
+    });
+  });
+}
+
+function updateLanguageLinks(language) {
+  const localized = (url) => url.replace(LANGUAGE_PATH_SUFFIX, `/${language}/`);
+  const canonical = document.querySelector('link[rel="canonical"]');
+  const ogUrl = document.querySelector('meta[property="og:url"]');
+  const ogLocale = document.querySelector('meta[property="og:locale"]');
+  if (canonical) canonical.href = localized(canonical.href);
+  if (ogUrl) ogUrl.content = localized(ogUrl.content);
+  if (ogLocale) ogLocale.content = localeOf(language).replace("-", "_");
+  if (/^https?:$/.test(location.protocol) && LANGUAGE_PATH.test(location.pathname)) {
+    history.replaceState(history.state, "", `/${language}/${location.search}${location.hash}`);
+  }
+}
+
+function setLanguage(language) {
+  if (!LANGUAGE_CODES.includes(language) || language === state.language) return;
+  state.language = language;
+  document.documentElement.lang = language;
+  $("#language").value = language;
+  if (state.watermarkLanguageFollows) $("#watermark-language").value = language;
+  translateStaticTexts();
+  updateLanguageLinks(language);
+  renderNetworkStatus();
+  renderPickLabel();
+  renderDocumentList();
+  renderSettings();
+  renderCodes();
+  renderPreviewStatus();
+  renderProgress();
+  renderGenerationError();
+  renderOutputTexts();
+  if (state.step === 2) schedulePreview();
 }
 
 function handleAction(action, target) {
@@ -1285,6 +1385,7 @@ function setupDragAndDrop() {
 }
 
 function onWatermarkInput(event) {
+  if (event.target.id === "watermark-language") state.watermarkLanguageFollows = false;
   invalidateOutput();
   const key = event.target.dataset?.zone;
   if (key) {
@@ -1316,6 +1417,7 @@ function setup() {
   });
   $("#watermark-form").addEventListener("input", onWatermarkInput);
   $("#preview-canvas").addEventListener("click", searchCodeAt);
+  $("#language").addEventListener("change", (event) => setLanguage(event.target.value));
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && state.preview.picking) setPicking(false);
   });

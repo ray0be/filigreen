@@ -1,8 +1,10 @@
 /* Runs only on "/": sends the visitor to the page of the language their browser prefers.
    Every other path is a static asset of dist/, served with the headers of dist/_headers. */
 
-const LANGUAGES = ["fr"];
-const DEFAULT_LANGUAGE = "fr";
+import languages from "../src/i18n/languages.json";
+
+const LANGUAGES = languages.map((language) => language.code);
+const DEFAULT_LANGUAGE = "en";
 
 const REDIRECT_HEADERS = {
   "Cache-Control": "no-store",

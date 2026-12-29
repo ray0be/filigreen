@@ -9,8 +9,15 @@ Nothing leaves the browser: the page's Content-Security-Policy allows no network
 ## Layout
 
 - `src/`: sources of the page: the `index.html` template, `styles.css`, `app.js` for the interface and rendering, and `worker.js` for the heavy work (watermark blending, JPEG encoding, code reading), run in a Web Worker together with zxing-wasm, or on the main thread when the browser cannot.
-- `build.py`: writes `dist/fr/index.html`, a single self-contained page, and `dist/_headers`. It minifies the app with esbuild, inlines pdf.js (reads PDFs) and zxing-wasm (reads codes), checks the zxing WebAssembly binary against the hash zxing-wasm declares, and writes the Content-Security-Policy, which pins the app script by hash, both in the page and in the headers.
-- `worker/index.js` and `wrangler.jsonc`: the Cloudflare Worker serving `filigreen.ray0.be`. The Worker only runs on `/`, where it redirects to the language the browser prefers; every other path is a static asset of `dist/`, served with the headers of `dist/_headers`.
+- `src/i18n/`: `languages.json` lists the languages (English, French, German, Italian, Spanish, Portuguese), and one file per language holds its messages. Plural messages hold one form per plural category, `other` at least.
+- `build.py`: writes one self-contained page per language, `dist/<code>/index.html`, plus `dist/_headers`, `dist/robots.txt` and `dist/sitemap.xml`. It checks that every language has the keys, plural forms and placeholders of English, renders the static texts of the page in its language for search engines, embeds every language so the page can switch without reloading, minifies the app with esbuild, inlines pdf.js (reads PDFs) and zxing-wasm (reads codes), checks the zxing WebAssembly binary against the hash zxing-wasm declares, and writes the Content-Security-Policy, which pins the app script by hash, both in the pages and in the headers.
+- `worker/index.js` and `wrangler.jsonc`: the Cloudflare Worker serving `filigreen.ray0.be`. The Worker only runs on `/`, where it redirects to the language the browser prefers, English otherwise; every other path is a static asset of `dist/`, served with the headers of `dist/_headers`.
+
+## Languages
+
+- An element with `data-i18n="key"` gets the message as its text; `data-i18n-attr="name:key;other:key"` sets attributes. The build fills them in each page, and the app fills them again when the language changes.
+- The language menu switches in place, keeps the documents and replaces the URL with `/<code>/`. An explicit URL is never redirected.
+- The watermark has its own language, which follows the interface until it is changed. Its date is written in full in that language.
 
 ## Build
 
