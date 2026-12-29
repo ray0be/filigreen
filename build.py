@@ -1,9 +1,11 @@
-"""Builds index.html: a single self-contained page with the minified app, its styles, pdf.js and zxing-wasm inlined."""
+"""Builds dist/: one self-contained page per language, with the minified app, its styles, pdf.js and
+zxing-wasm inlined, and the _headers file Cloudflare serves the pages with."""
 
 import base64
 import gzip
 import hashlib
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -15,7 +17,9 @@ PDFJS = ROOT / "node_modules" / "pdfjs-dist" / "build"
 ZXING = ROOT / "node_modules" / "zxing-wasm" / "dist"
 ZXING_LIB = ZXING / "iife" / "reader" / "index.js"
 ZXING_WASM = ZXING / "reader" / "zxing_reader.wasm"
-OUTPUT = ROOT / "dist" / "index.html"
+DIST = ROOT / "dist"
+LANGUAGE = "fr"
+HEADERS_LINE_LIMIT = 2000
 MODULE_SCRIPT = re.compile(r'<script type="module">(.*?)</script>', re.DOTALL)
 ZXING_WASM_HASH = re.compile(r"ZXING_WASM_SHA256=`([0-9a-f]{64})`")
 
@@ -51,6 +55,22 @@ def content_security_policy(script_hash: str) -> str:
             "form-action 'none'",
         ]
     )
+
+
+def headers_file(policy: str) -> str:
+    headers = [
+        f"Content-Security-Policy: {policy}; frame-ancestors 'none'",
+        "Strict-Transport-Security: max-age=31536000; includeSubDomains",
+        "X-Content-Type-Options: nosniff",
+        "Referrer-Policy: no-referrer",
+        "X-Frame-Options: DENY",
+        "Cross-Origin-Opener-Policy: same-origin",
+        "Cross-Origin-Resource-Policy: same-origin",
+        "Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=()",
+    ]
+    if any(len(header) + 2 > HEADERS_LINE_LIMIT for header in headers):
+        raise SystemExit("a header of dist/_headers exceeds the line limit of Cloudflare")
+    return "/*\n" + "".join(f"  {header}\n" for header in headers)
 
 
 def minify(path: Path, loader: str, *options: str) -> str:
@@ -94,11 +114,15 @@ def main() -> None:
     if len(scripts) != 1:
         raise SystemExit("expected exactly one inline module script")
     script_hash = base64.b64encode(hashlib.sha256(scripts[0].encode("utf-8")).digest()).decode("ascii")
-    page = page.replace("__CSP__", content_security_policy(script_hash))
+    policy = content_security_policy(script_hash)
+    page = page.replace("__CSP__", policy)
 
-    OUTPUT.parent.mkdir(exist_ok=True)
-    OUTPUT.write_text(page, encoding="utf-8")
-    print(f"{OUTPUT} written, {OUTPUT.stat().st_size / 1024:.0f} KiB")
+    shutil.rmtree(DIST, ignore_errors=True)
+    output = DIST / LANGUAGE / "index.html"
+    output.parent.mkdir(parents=True)
+    output.write_text(page, encoding="utf-8")
+    (DIST / "_headers").write_text(headers_file(policy), encoding="utf-8")
+    print(f"{output.relative_to(ROOT)} written, {output.stat().st_size / 1024:.0f} KiB")
 
 
 if __name__ == "__main__":

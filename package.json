@@ -2,13 +2,15 @@
   "name": "filigreen",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@10.32.1",
   "scripts": {
     "build": "python3 -I build.py",
-    "serve": "python3 -I server.py"
+    "dev": "wrangler dev --ip 0.0.0.0 --port 3612"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
     "pdfjs-dist": "4.10.38",
+    "wrangler": "4.177.0",
     "zxing-wasm": "3.1.9"
   },
   "pnpm": {

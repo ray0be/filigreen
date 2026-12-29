@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "filigreen",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "filigreen.ray0.be", "custom_domain": true }],
+  "assets": {
+    "directory": "./dist",
+    "run_worker_first": ["/"],
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none",
+  },
+}

@@ -9,18 +9,34 @@ Nothing leaves the browser: the page's Content-Security-Policy allows no network
 ## Layout
 
 - `src/`: sources of the page: the `index.html` template, `styles.css`, `app.js` for the interface and rendering, and `worker.js` for the heavy work (watermark blending, JPEG encoding, code reading), run in a Web Worker together with zxing-wasm, or on the main thread when the browser cannot.
-- `build.py`: writes `dist/index.html`, a single self-contained page. It minifies the app with esbuild, inlines pdf.js (reads PDFs) and zxing-wasm (reads codes), checks the zxing WebAssembly binary against the hash zxing-wasm declares, and writes the Content-Security-Policy, which pins the app script by hash.
-- `server.py`: serves `dist/index.html` only, gzip-compressed, on `0.0.0.0:3612`, for local testing.
+- `build.py`: writes `dist/fr/index.html`, a single self-contained page, and `dist/_headers`. It minifies the app with esbuild, inlines pdf.js (reads PDFs) and zxing-wasm (reads codes), checks the zxing WebAssembly binary against the hash zxing-wasm declares, and writes the Content-Security-Policy, which pins the app script by hash, both in the page and in the headers.
+- `worker/index.js` and `wrangler.jsonc`: the Cloudflare Worker serving `filigreen.ray0.be`. The Worker only runs on `/`, where it redirects to the language the browser prefers; every other path is a static asset of `dist/`, served with the headers of `dist/_headers`.
 
 ## Build
 
 ```bash
 pnpm install --frozen-lockfile --ignore-scripts
-python3 -I build.py
-python3 -I server.py
+pnpm run build
+pnpm run dev
 ```
 
-Dependencies are pinned by `pnpm-lock.yaml`: esbuild, pdfjs-dist (Apache-2.0) and zxing-wasm (MIT, wrapping zxing-cpp under Apache-2.0). The Node-only `@napi-rs/canvas` optional dependency of pdfjs-dist is excluded.
+`pnpm run dev` serves `dist/` with `wrangler dev`, the same runtime as production, on `0.0.0.0:3612`.
+
+Dependencies are pinned by `pnpm-lock.yaml`: esbuild, pdfjs-dist (Apache-2.0), zxing-wasm (MIT, wrapping zxing-cpp under Apache-2.0) and wrangler. The Node-only `@napi-rs/canvas` optional dependency of pdfjs-dist is excluded.
+
+## Deployment
+
+Workers Builds deploys every push to `main`:
+
+| Setting | Value |
+| --- | --- |
+| Production branch | `main` |
+| Build command | `pnpm install --frozen-lockfile --ignore-scripts && pnpm run build` |
+| Deploy command | `pnpm exec wrangler deploy` |
+| Build variable | `SKIP_DEPENDENCY_INSTALL=1` |
+| Builds for non-production branches | disabled |
+
+The Node version comes from `.node-version` and the pnpm version from `packageManager` in `package.json`.
 
 ## Notes
 
