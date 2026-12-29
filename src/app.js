@@ -47,7 +47,7 @@ const state = {
   nextZoneId: 1,
   output: null,
   generating: false,
-  preview: { index: 0, key: null, base: null, token: 0, timer: 0, searching: false },
+  preview: { index: 0, key: null, base: null, token: 0, timer: 0, searching: false, picking: false },
 };
 
 let pdfjsPromise = null;
@@ -974,15 +974,32 @@ function describeOutcome(outcome) {
   return { tone: "", message: "Ce code est déjà préservé." };
 }
 
+function setPicking(picking) {
+  const wasPicking = state.preview.picking;
+  state.preview.picking = picking;
+  $("#preview-canvas").classList.toggle("picking", picking);
+  $("#pick-code").setAttribute("aria-pressed", String(picking));
+  $("#pick-code-label").textContent = picking ? "Annuler la recherche" : "Rechercher un code non détecté";
+  if (picking) setPreviewStatus("Cliquez au centre du code dans l'aperçu. Échap pour annuler.", "busy");
+  else if (wasPicking && !state.preview.searching) setPreviewStatus(null);
+}
+
+function togglePicking() {
+  if (state.preview.searching) return;
+  setPicking(!state.preview.picking);
+}
+
 async function searchCodeAt(event) {
   const jobs = pageJobs();
   const job = jobs[state.preview.index];
   const base = state.preview.base;
-  if (!job || !base || state.preview.searching || state.generating) return;
+  if (!state.preview.picking || !job || !base || state.preview.searching || state.generating) return;
   const bounds = event.currentTarget.getBoundingClientRect();
   const x = clamp((event.clientX - bounds.left) / bounds.width, 0, 1);
   const y = clamp((event.clientY - bounds.top) / bounds.height, 0, 1);
   state.preview.searching = true;
+  setPicking(false);
+  $("#pick-code").disabled = true;
   $("#preview-canvas").classList.add("searching");
   setPreviewStatus("Recherche d'un code à cet endroit, en haute résolution…", "busy");
   try {
@@ -1002,6 +1019,7 @@ async function searchCodeAt(event) {
     setPreviewStatus("La recherche n'a pas pu aboutir dans ce navigateur.", "warning");
   } finally {
     state.preview.searching = false;
+    $("#pick-code").disabled = false;
     $("#preview-canvas").classList.remove("searching");
   }
 }
@@ -1169,6 +1187,7 @@ function renderStepper() {
 }
 
 function goTo(step) {
+  setPicking(false);
   state.step = step;
   panels.forEach((panel) => {
     panel.hidden = Number(panel.dataset.panel) !== step;
@@ -1204,7 +1223,7 @@ function reset() {
 
 function showPreviewPage(index) {
   state.preview.index = index;
-  setPreviewStatus(null);
+  if (!state.preview.picking) setPreviewStatus(null);
   refreshPreview();
 }
 
@@ -1230,6 +1249,7 @@ function handleAction(action, target) {
   else if (action === "preview-prev") showPreviewPage(state.preview.index - 1);
   else if (action === "preview-next") showPreviewPage(state.preview.index + 1);
   else if (action === "preview-page") showPreviewPage(Number(target.dataset.page));
+  else if (action === "pick-code") togglePicking();
 }
 
 function setupDragAndDrop() {
@@ -1286,6 +1306,9 @@ function setup() {
   });
   $("#watermark-form").addEventListener("input", onWatermarkInput);
   $("#preview-canvas").addEventListener("click", searchCodeAt);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && state.preview.picking) setPicking(false);
+  });
   $("#filename").addEventListener("input", () => {
     $("#download").download = normalizedFilename();
   });

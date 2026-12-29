@@ -25,5 +25,5 @@ Dependencies are pinned by `pnpm-lock.yaml`: esbuild, pdfjs-dist (Apache-2.0) an
 ## Notes
 
 - Opened from `file://`, Chromium refuses module workers created from blobs and `importScripts` of blobs, so pdf.js then runs on the main thread, and zxing-wasm is prepended to the worker blob rather than imported.
-- A code missed on the whole page can be searched again by clicking it in the preview: the area around the click is rendered at a higher resolution and read with several binarizers, with and without upscaling and denoising. The final check reads each preserved code the same way.
+- A code missed on the whole page can be searched again from the preview: after "Rechercher un code non détecté", a click on the code renders the area around the click at a higher resolution and reads it with several binarizers, with and without upscaling and denoising. The final check reads each preserved code the same way.
 - Pages are encoded to JPEG in the worker with `convertToBlob`. On the main thread, encoding uses `canvas.toDataURL`: Chromium schedules `toBlob` and `convertToBlob` there on idle periods, which can delay each page by several seconds while the page animates.

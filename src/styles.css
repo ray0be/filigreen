@@ -865,13 +865,26 @@ input[type="date"]:focus {
   box-shadow: var(--shadow);
 }
 
-.preview canvas {
+.preview canvas.picking {
   cursor: crosshair;
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
 }
 
 .preview canvas.searching {
   cursor: progress;
   opacity: 0.75;
+}
+
+.pick-code {
+  width: 100%;
+  margin-top: 10px;
+}
+
+.pick-code[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .preview-status {
