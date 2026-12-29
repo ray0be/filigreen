@@ -12,6 +12,7 @@ const A4_SHORT = 595.28;
 const A4_LONG = 841.89;
 const PAGE_MARGIN = 28;
 const QUIET_ZONE_MODULES = 4;
+const NOTICE_TEXT = "Non valable pour tout autre usage";
 const WORKER_START_TIMEOUT = 5000;
 const PAGE_STRATEGIES = [{ scale: 1, options: {} }];
 const REGION_STRATEGIES = [1, 2].flatMap((scale) =>
@@ -256,10 +257,10 @@ async function transferable(runner, canvas) {
   return runner.inWorker ? createImageBitmap(canvas) : canvas;
 }
 
-async function watermarkCanvas(canvas, text, alpha, output) {
+async function watermarkCanvas(canvas, lines, alpha, output) {
   const runner = await loadTasks();
   const image = await transferable(runner, canvas);
-  return runner.run("watermark", { image, text, alpha, output, quality: JPEG_QUALITY }, runner.inWorker ? [image] : []);
+  return runner.run("watermark", { image, lines, alpha, output, quality: JPEG_QUALITY }, runner.inWorker ? [image] : []);
 }
 
 function prepareCodeReader() {
@@ -828,17 +829,26 @@ function readSettings() {
   };
 }
 
-function composeWatermarkText(settings) {
+function composeWatermarkLines(settings) {
   const parts = [`Copie destinée à ${settings.recipient || "…"}`];
   if (settings.purpose) parts.push(settings.purpose);
   if (settings.date) parts.push(formatDate(settings.date));
-  if (settings.disclaimer) parts.push("Non valable pour tout autre usage");
-  return parts.join(" – ").toLocaleUpperCase("fr-FR");
+  return {
+    main: parts.join(" – ").toLocaleUpperCase("fr-FR"),
+    notice: settings.disclaimer ? NOTICE_TEXT.toLocaleUpperCase("fr-FR") : null,
+  };
+}
+
+function describeLines(lines) {
+  return lines.notice ? `« ${lines.main} » et « ${lines.notice} »` : `« ${lines.main} »`;
 }
 
 function renderSettings() {
   const settings = readSettings();
-  $("#watermark-text").textContent = composeWatermarkText(settings);
+  const lines = composeWatermarkLines(settings);
+  $("#watermark-text").textContent = lines.main;
+  $("#watermark-notice").hidden = !lines.notice;
+  $("#watermark-notice").textContent = lines.notice ? `Une ligne sur trois : ${lines.notice}` : "";
   $("#strength-hint").textContent = STRENGTHS[settings.strength].hint;
   $("#watermark-next").disabled = !settings.recipient;
 }
@@ -915,7 +925,7 @@ async function refreshPreview() {
     }
     const settings = readSettings();
     const base = state.preview.base;
-    const watermarked = await watermarkCanvas(base, composeWatermarkText(settings), STRENGTHS[settings.strength].alpha, "bitmap");
+    const watermarked = await watermarkCanvas(base, composeWatermarkLines(settings), STRENGTHS[settings.strength].alpha, "bitmap");
     if (token !== state.preview.token || base !== state.preview.base) {
       if (typeof watermarked.close === "function") watermarked.close();
       return;
@@ -1072,7 +1082,7 @@ function renderChecks(checks) {
 
 function renderOutput() {
   const { output } = state;
-  $("#output-summary").textContent = `${plural(output.pages.length, "page", "pages")} · ${formatSize(output.size)} · « ${output.text} »`;
+  $("#output-summary").textContent = `${plural(output.pages.length, "page", "pages")} · ${formatSize(output.size)} · ${describeLines(output.lines)}`;
   $("#filename").value = defaultFilename(output.settings);
   const link = $("#download");
   link.href = output.url;
@@ -1122,7 +1132,7 @@ async function generate() {
   disposeOutput();
   showGenerationError(null);
   const settings = readSettings();
-  const text = composeWatermarkText(settings);
+  const lines = composeWatermarkLines(settings);
   const alpha = STRENGTHS[settings.strength].alpha;
   const jobs = pageJobs();
   const pages = [];
@@ -1131,7 +1141,7 @@ async function generate() {
       setProgress(index, jobs.length + 1, `Page ${index + 1} sur ${jobs.length} · ${job.doc.file.name}`);
       await pause();
       const { canvas, pageSize, patches } = await renderForOutput(job);
-      const jpeg = await watermarkCanvas(canvas, text, alpha, "jpeg");
+      const jpeg = await watermarkCanvas(canvas, lines, alpha, "jpeg");
       releaseCanvas(canvas);
       const preview = await composeThumbnail(jpeg.blob, patches);
       pages.push({ bytes: new Uint8Array(await jpeg.blob.arrayBuffer()), width: jpeg.width, height: jpeg.height, pageSize, patches, preview });
@@ -1153,7 +1163,7 @@ async function generate() {
         return null;
       });
     }
-    state.output = { url: URL.createObjectURL(pdf), size: pdf.size, pages: pages.map((page) => page.preview), settings, text, checks };
+    state.output = { url: URL.createObjectURL(pdf), size: pdf.size, pages: pages.map((page) => page.preview), settings, lines, checks };
     renderOutput();
     state.generating = false;
     goTo(4);

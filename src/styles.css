@@ -841,6 +841,12 @@ input[type="date"]:focus {
   word-break: break-word;
 }
 
+.text-preview .notice {
+  margin-top: 6px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
 .preview {
   margin: 0;
   position: sticky;

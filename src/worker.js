@@ -6,6 +6,7 @@
   const LINE_THRESHOLD = 0.993;
   const LINE_STRENGTH = 0.55;
   const NOISE_AMPLITUDE = 7;
+  const NOTICE_EVERY = 3;
   const CODE_FORMATS = ["QRCode", "MicroQRCode", "RMQRCode", "DataMatrix", "PDF417", "Aztec"];
   const READER_OPTIONS = { formats: CODE_FORMATS, tryHarder: true, tryRotate: true, tryInvert: true, tryDownscale: true, maxNumberOfSymbols: 16 };
   const WATERMARK_FONTS = [
@@ -78,7 +79,11 @@
     return new Blob([bytes], { type: "image/jpeg" });
   }
 
-  function drawTextMask(width, height, text, unit, random) {
+  function lineText(lines, row, noticeOffset) {
+    return lines.notice && (row + noticeOffset) % NOTICE_EVERY === 0 ? lines.notice : lines.main;
+  }
+
+  function drawTextMask(width, height, lines, unit, random) {
     const canvas = makeCanvas(width, height);
     const target = context(canvas);
     target.fillStyle = "#000000";
@@ -87,7 +92,9 @@
     target.rotate((-(25 + random() * 15) * Math.PI) / 180);
     target.textBaseline = "middle";
     const reach = Math.hypot(width, height) / 2 + unit * 2;
-    for (let y = -reach; y < reach; y += unit * (2 + random() * 0.8)) {
+    const noticeOffset = Math.floor(random() * NOTICE_EVERY);
+    for (let y = -reach, row = 0; y < reach; y += unit * (2 + random() * 0.8), row++) {
+      const text = lineText(lines, row, noticeOffset);
       let x = -reach - random() * unit * 8;
       while (x < reach) {
         const size = unit * (0.8 + random() * 0.45);
@@ -154,11 +161,11 @@
     }
   }
 
-  function applyWatermark(canvas, text, alpha) {
+  function applyWatermark(canvas, lines, alpha) {
     const random = createRandom();
     const { width, height } = canvas;
     const unit = Math.max(width, height) / 30;
-    const textMask = drawTextMask(width, height, text, unit, random);
+    const textMask = drawTextMask(width, height, lines, unit, random);
     const target = context(canvas);
     const image = target.getImageData(0, 0, width, height);
     blendWatermark(image.data, textMask, width, height, unit, alpha, random);
@@ -190,9 +197,9 @@
       return { result: "pong" };
     },
 
-    async watermark({ image, text, alpha, output, quality }) {
+    async watermark({ image, lines, alpha, output, quality }) {
       const canvas = imageToCanvas(image);
-      applyWatermark(canvas, text, alpha);
+      applyWatermark(canvas, lines, alpha);
       if (output === "jpeg") {
         const blob = await encodeJpeg(canvas, quality);
         const result = { blob, width: canvas.width, height: canvas.height };

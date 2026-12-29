@@ -90,7 +90,7 @@
               <label class="field">Destinataire<input type="text" id="recipient" maxlength="60" placeholder="Agence Immobilière Dupont" /></label>
               <label class="field"><span>Motif <span class="optional">(facultatif)</span></span><input type="text" id="purpose" maxlength="60" placeholder="Dossier de location" /></label>
               <label class="field"><span>Date <span class="optional">(facultatif)</span></span><input type="date" id="date" /></label>
-              <label class="check"><input type="checkbox" id="disclaimer" checked />Ajouter « Non valable pour tout autre usage »</label>
+              <label class="check"><input type="checkbox" id="disclaimer" checked />Ajouter « Non valable pour tout autre usage » sur des lignes à part</label>
               <fieldset class="segmented">
                 <legend>Intensité</legend>
                 <div class="options">
@@ -110,6 +110,7 @@
               <div class="text-preview">
                 <span>Texte du filigrane</span>
                 <p id="watermark-text"></p>
+                <p class="notice" id="watermark-notice" hidden></p>
               </div>
             </form>
             <figure class="preview">
