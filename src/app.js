@@ -653,6 +653,22 @@ function disposeOutput() {
   URL.revokeObjectURL(state.output.url);
   state.output.pages.forEach((url) => URL.revokeObjectURL(url));
   state.output = null;
+  clearOutputView();
+}
+
+function clearOutputView() {
+  $("#output-pages").replaceChildren();
+  $("#output-summary").textContent = "";
+  $("#output-checks").hidden = true;
+  $("#output-checks-list").replaceChildren();
+  $("#filename").value = "";
+  $("#download").setAttribute("href", "#");
+}
+
+function recoverRestoredPage(event) {
+  if (!event.persisted) return;
+  if (state.step === 4 && !state.output) goTo(0);
+  else if (state.step === 3 && !state.generating) goTo(state.output ? 4 : 2);
 }
 
 function disposePreview() {
@@ -1427,6 +1443,7 @@ function setup() {
     if (!state.output) event.preventDefault();
     else $("#download").download = normalizedFilename();
   });
+  window.addEventListener("pageshow", recoverRestoredPage);
   window.addEventListener("online", renderNetworkStatus);
   window.addEventListener("offline", renderNetworkStatus);
   setupDragAndDrop();
