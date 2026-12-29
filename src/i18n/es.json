@@ -130,5 +130,7 @@
   "unit.kb": "{value} KB",
   "unit.mb": "{value} MB",
   "footer.network": "Ninguna petición de red: la política de seguridad de la página las prohíbe. Tus archivos nunca salen de esta pestaña.",
+  "footer.openSource": "Filigreen es de código abierto:",
+  "footer.sourceLink": "ver el código en GitHub",
   "footer.licenses": "Integrados en esta página: pdf.js (Mozilla, licencia Apache 2.0) para leer los PDF, zxing-cpp (licencia Apache 2.0) y zxing-wasm (licencia MIT) para leer los códigos."
 }
