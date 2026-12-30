@@ -665,12 +665,6 @@ function clearOutputView() {
   $("#download").setAttribute("href", "#");
 }
 
-function recoverRestoredPage(event) {
-  if (!event.persisted) return;
-  if (state.step === 4 && !state.output) goTo(0);
-  else if (state.step === 3 && !state.generating) goTo(state.output ? 4 : 2);
-}
-
 function disposePreview() {
   releaseCanvas(state.preview.base);
   state.preview.base = null;
@@ -1443,7 +1437,6 @@ function setup() {
     if (!state.output) event.preventDefault();
     else $("#download").download = normalizedFilename();
   });
-  window.addEventListener("pageshow", recoverRestoredPage);
   window.addEventListener("online", renderNetworkStatus);
   window.addEventListener("offline", renderNetworkStatus);
   setupDragAndDrop();
